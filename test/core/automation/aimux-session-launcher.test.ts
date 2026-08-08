@@ -22,6 +22,10 @@ const baseDeps = {
   profile: "p1",
   openSession: (() => fakeSession()) as never,
   listMcp: () => [],
+  // These tests assert on MCP/sandbox degradation. Whether the machine running
+  // them happens to have token-pilot installed is not part of that contract, and
+  // leaving it to the environment made the suite fail on any clean checkout.
+  tokenPilotOnPath: () => true,
 };
 
 describe("createAimuxLiveLauncher — degradedOf (visible open-time failures)", () => {

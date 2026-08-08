@@ -57,7 +57,11 @@ process.exit(0)});`;
 // each call so edits in Security take effect without a restart. CommonJS (.cjs)
 // so `require` works for the file read. (This is the enforcement seam that
 // effectivePolicy()'s comment pointed at.)
-const COMMAND_POLICY_SCRIPT = `const fs=require("node:fs"),os=require("node:os"),path=require("node:path");
+// Exported so a test can execute the REAL script text. This logic is a second
+// implementation of layers/security/policy.ts `checkCommand` — it has to be
+// standalone CommonJS because Claude spawns it as a hook, and only THIS copy ever
+// runs in production. A parity test pins the two together so they cannot drift.
+export const COMMAND_POLICY_SCRIPT = `const fs=require("node:fs"),os=require("node:os"),path=require("node:path");
 const LOOM=process.env.XDG_DATA_HOME?path.join(process.env.XDG_DATA_HOME,"loom"):path.join(os.homedir(),".loom");
 const FLOOR=${JSON.stringify(DEFAULT_DENY.map((re) => re.source))};
 let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>{

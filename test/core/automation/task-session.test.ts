@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openStore, createTask, getTaskSession } from "../../../src/core/store/db.js";
 import { setSetting } from "../../../src/core/store/settings.js";
-import { createTaskSession, SESSION_PREAMBLE, aboutSection, ABOUT_MAX_CHARS, parseCompleteness, declaresRemainingWork, detectRateLimit, detectAuthError, languageDirective, type SessionLauncher } from "../../../src/core/automation/task-session.js";
+import { createTaskSession, SESSION_PREAMBLE, aboutSection, ABOUT_MAX_CHARS, parseCompleteness, declaresRemainingWork, detectRateLimit, detectAuthError, languageDirective, stripResultLine, type SessionLauncher } from "../../../src/core/automation/task-session.js";
 import type Database from "better-sqlite3";
 
 let dir: string;
@@ -60,7 +60,10 @@ describe("TaskSession (one session per task)", () => {
     expect(SESSION_PREAMBLE).toContain("token-pilot");
     expect(SESSION_PREAMBLE).toContain("task-journal");
     expect(SESSION_PREAMBLE).toMatch(/Facts only/i);
-    expect(SESSION_PREAMBLE).toMatch(/plain human language/i); // plain language, no jargon (response language is per-step)
+    // Plain-English output is delegated to the bundled `natural-language-response`
+    // skill rather than restated inline, so pin the reference plus the intent —
+    // not one phrasing of it.
+    expect(SESSION_PREAMBLE).toContain("natural-language-response");
     expect(SESSION_PREAMBLE).toMatch(/jargon/i); // no machine/jargon-heavy text
   });
 
@@ -101,6 +104,17 @@ describe("TaskSession (one session per task)", () => {
     // Russian sentinel still parses as a fallback for in-flight sessions.
     expect(parseCompleteness("итог...\nИТОГ: ГОТОВО").complete).toBe(true);
     expect(parseCompleteness("...\nИТОГ: НЕ ГОТОВО — нет доступа").complete).toBe(false);
+  });
+
+  it("stripResultLine: drops the machine marker from text bound for a human artifact", () => {
+    // A PR body must not carry Loom's RESULT sentinel — it is protocol, not prose.
+    expect(stripResultLine("feat(auth): rotate tokens\n\nWhy it exists.\n\nRESULT: DONE")).toBe(
+      "feat(auth): rotate tokens\n\nWhy it exists.",
+    );
+    expect(stripResultLine("body\nИТОГ: ГОТОВО")).toBe("body");
+    expect(stripResultLine("  no marker here  ")).toBe("no marker here"); // unchanged but trimmed
+    // A mention inside prose is not the marker — only a line that starts with it.
+    expect(stripResultLine("the RESULT: field is parsed later")).toContain("field is parsed");
   });
 
   it("detectRateLimit: flags a provider session-limit message + reset hint", () => {

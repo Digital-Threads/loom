@@ -35,6 +35,8 @@ export interface AimuxLiveLauncherDeps {
   detectSandbox?: () => OsSandboxBackend;
   /** Verify the backend can actually run the agent (injectable for tests). */
   sandboxUsable?: (backend: OsSandboxBackend, cli: string) => boolean;
+  /** Is token-pilot on PATH (injectable so tests don't depend on the machine). */
+  tokenPilotOnPath?: () => boolean;
   /** Source of the user's MCP registry (default: ~/.loom/mcp.json). */
   listMcp?: () => McpServer[];
   /** Write the enabled servers to a run-config file, return its path (or null). */
@@ -88,7 +90,9 @@ function emptySession(): LiveSession {
 export function createAimuxLiveLauncher(deps: AimuxLiveLauncherDeps = {}): SessionLauncher & SessionControl {
   // Preflight: without token-pilot on PATH the enforced --settings hooks fail and
   // sessions fall back to raw reads. Surface it once instead of degrading quietly.
-  const tokenPilotMissing = !tokenPilotOnPath();
+  // Injectable so a test asserting on OTHER degradation markers isn't at the mercy
+  // of whether the machine running it happens to have token-pilot installed.
+  const tokenPilotMissing = !(deps.tokenPilotOnPath ?? tokenPilotOnPath)();
   if (tokenPilotMissing) {
     console.warn("[loom] token-pilot is NOT on PATH — sessions will run WITHOUT enforced token-efficient tools");
   }

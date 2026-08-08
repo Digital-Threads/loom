@@ -47,8 +47,9 @@ export const SESSION_PREAMBLE = [
   "   result isn't final — finish it and verify (by reading the code, a test, or a run).",
   "   A step counts as done ONLY when the result is verified and complete.",
   "4. Format. Reply in the response language stated in the per-step note (default English) —",
-  "   simple, plain human language, no machine jargon; any reader should understand what was",
-  "   done and how to use it. These instructions stay in English regardless.",
+  "   follow the `natural-language-response` skill: write like a colleague would, so any reader",
+  "   understands what was done and how to use it. No machine jargon, no AI tells.",
+  "   These instructions stay in English regardless.",
   "5. Finishing a step. At the end of each step give a short, clear summary and on the LAST line state",
   "   the machine-readable status exactly in this form:",
   "     RESULT: DONE            — if the step is fully done and verified;",
@@ -119,6 +120,15 @@ export function parseCompleteness(text: string): { complete: boolean; note?: str
   if (!m) return { complete: true };
   const complete = !/NOT\s+DONE|НЕ\s+ГОТОВО/iu.test(m[1]);
   return complete ? { complete: true } : { complete: false, note: m[2]?.trim() || "agent reported the step is not complete" };
+}
+
+/** Strip the mandatory RESULT/ИТОГ marker (and anything after it) from an agent
+ *  reply. Rule 5 of the preamble makes every step end with that machine marker,
+ *  so text destined for a human artifact — a PR body — would otherwise carry it.
+ *  Pure; returns the text unchanged (trimmed) when there is no marker. */
+export function stripResultLine(text: string): string {
+  const i = text.search(/^[ \t]*(?:RESULT|ИТОГ):/imu);
+  return (i === -1 ? text : text.slice(0, i)).trim();
 }
 
 /** Detect when the agent's own text admits the plan isn't finished — it lists

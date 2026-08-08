@@ -1,6 +1,6 @@
 {
   "name": "@digital-threads/loom",
-  "version": "0.7.5",
+  "version": "0.7.6",
   "type": "module",
   "description": "Loom — local AI-dev orchestrator: give it a task and it runs the work through an analysis → spec → code → review → PR pipeline on a board, with cost, reasoning memory and multi-account support. Public beta.",
   "license": "MIT",
@@ -48,7 +48,7 @@
     "compile": "npm run build && bun build dist/cli.js --compile --outfile release/loom && rm -rf release/web && mkdir -p release/web && cp -r web/dist release/web/dist",
     "start": "node dist/cli.js",
     "test": "vitest run",
-    "test:web": "cd web && vitest run",
+    "test:web": "npm --prefix web run test",
     "prepublishOnly": "npm run build",
     "prepack": "node scripts/prepare-publish.mjs --prepack",
     "postpack": "node scripts/prepare-publish.mjs --restore",
@@ -59,15 +59,11 @@
     "@hono/node-server": "^2.0.5",
     "better-sqlite3": "^12.10.1",
     "hono": "^4.12.25",
-    "ink": "^7.0.1",
-    "react": "^19.2.5",
     "yaml": "^2.8.3"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^25.9.2",
-    "@types/react": "^19.2.14",
-    "ink-testing-library": "^4.0.0",
     "typescript": "^6.0.3",
     "vitest": "^4.1.4"
   }

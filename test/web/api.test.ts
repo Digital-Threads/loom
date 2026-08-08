@@ -1109,6 +1109,27 @@ describe("web api — fs browse + PR connector", () => {
     expect((await transcriptOf(a, "pr1")).some((t) => t.stage === "pr" && /adds the thing/.test(t.output))).toBe(true);
   });
 
+  it("the PR body is written by the agent, not copied from the ticket", async () => {
+    createTask(database, { id: "prd", title: "PRdesc", description: "the original ticket text" });
+    const a = createApi(database, {
+      stageAgent: async () =>
+        "fix(auth): refresh token dropped at the expiry boundary\n\nTokens minted in the last second of a window were refreshed against the old window, so a request could arrive with a token the server had already rotated past.\n\nRESULT: DONE",
+    });
+    await a.request("/api/tasks/prd/pr/run", { method: "POST", body: "{}" });
+    const body = ((await (await a.request("/api/tasks/prd/pr")).json()) as { pr: { description: string } }).pr.description;
+    expect(body).toContain("fix(auth): refresh token dropped"); // the agent's Conventional-Commits title
+    expect(body).not.toContain("RESULT: DONE"); // the machine marker never reaches the PR
+    expect(body).not.toContain("the original ticket text"); // not the mechanical fallback
+  });
+
+  it("falls back to the mechanical PR body when the agent gives nothing usable", async () => {
+    createTask(database, { id: "prf2", title: "PRfallback", description: "ticket body here" });
+    const a = createApi(database, { stageAgent: async () => "ok\nRESULT: DONE" }); // too short to be a description
+    await a.request("/api/tasks/prf2/pr/run", { method: "POST", body: "{}" });
+    const body = ((await (await a.request("/api/tasks/prf2/pr")).json()) as { pr: { description: string } }).pr.description;
+    expect(body).toContain("ticket body here"); // the PR stage still produces something usable
+  });
+
   it("autopilot parks at pr when no PR was opened, instead of marking done (loom-sd0k)", async () => {
     createTask(database, { id: "prk", title: "PRpark", route: ["pr", "done"], run_mode: "autopilot" });
     startTask(database, "prk");

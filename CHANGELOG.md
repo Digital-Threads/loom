@@ -6,6 +6,51 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.7.6] - 2026-08-08
+
+### Fixed
+
+- **The implementation gate actually runs the tests now** — it was built to verify
+  a "DONE" with `build + test`, but the pass key is `tests` (plural) everywhere
+  else, and the singular had no branch in the check builder: it fell through to
+  "no default runner for this pass", which reports success. So on EVERY repo the
+  gate only ever ran the build, and the half that catches a broken implementation
+  never ran at all.
+- **The gate is no longer npm-only** — on a repo with no matching `package.json`
+  script it now detects the real toolchain from its marker files (Cargo, Go
+  modules, Maven, Gradle, Python, or a Makefile that declares the target) and runs
+  its build/test. Previously every check silently skipped, so a hallucinated
+  "cargo test 310/310 passed" produced a vacuous pass. A toolchain that isn't
+  installed on the machine is reported as *not verified* rather than as a failure,
+  so a missing binary can't park a task forever.
+- **The PR body is written, not assembled** — the description was the task title
+  plus the spec verbatim, which reads like a copy of the ticket. The agent now
+  writes it following the bundled `pr-description-format` skill, from the actual
+  diff, with the mechanical body as fallback. The manual "generate description"
+  button and the autopilot PR stage produce the same artifact — before, they
+  disagreed, because only one of the two paths built the body.
+- **The web test suite runs again** — `npm run test:web` resolved vitest from the
+  root while `jsdom` lives in `web/`, so all 16 web test files errored out instead
+  of running. It now runs through the web package's own runner (73 tests).
+- **Three tests no longer depend on the machine they run on** — the session
+  launcher and L4 integration tests failed on any checkout without `token-pilot`
+  on PATH, because an environment-driven degradation marker leaked into assertions
+  about unrelated behaviour. Both now inject the probe.
+
+### Added
+
+- **The review fix-loop has a method** — it now works findings by the bundled
+  `receiving-code-review` skill: verify each finding against the code first,
+  implement what holds up, and push back on what doesn't. Blindly "fixing" a
+  reviewer's non-issue is its own defect.
+- **Command-policy parity test** — the policy that gates the agent's shell exists
+  twice: as `checkCommand` (TypeScript, previously exercised only by tests) and as
+  the inline CommonJS hook Claude actually spawns. They shared the deny-list but
+  not the matching logic. A new test runs the real hook script as a subprocess and
+  asserts both reach the same verdict across the floor patterns, user allow/deny
+  rules, and precedence — so the enforced copy can no longer drift from the tested
+  one.
+
 ### Changed
 
 - **Reply watchdog is a true inactivity timeout** — bumped aimux to 0.19.1, whose
@@ -13,6 +58,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   turn is no longer killed; only a genuinely silent/stuck one is (after the
   30-minute inactivity bound). The flat 30-minute cap from 0.7.2 was a band-aid;
   this is the real fix (aimux #18).
+- **Cross-CLI provider switch** — switching a task to a profile on a different CLI
+  is no longer impossible: the task's own context is handed off as a compact seed
+  to a fresh session on the target CLI, and the task is flagged degraded so the
+  loss of the raw transcript is visible rather than silent (loom-yzmk).
+- **A "DONE" is verified, not believed** — the implementation stage runs the
+  repo's build and tests itself and feeds failures back through the impl loop
+  instead of trusting the agent's word, and refuses a "DONE" whose worktree has no
+  real changes at all. That empty-diff guard reuses the commit path's artifact
+  exclusion, since a spawned agent leaks `.claude/` into the cwd and a raw
+  `git status --porcelain` is non-empty even when nothing was edited.
+- **Plain-English output is delegated to a skill** — the session preamble pointed
+  at plain language in its own words while the bundled `natural-language-response`
+  skill said the same thing better. The preamble now references the skill.
+- **`ink`, `react` and `ink-testing-library` dropped** — the terminal UI is gone
+  from the entry point and no host file imports any of them, but they were still
+  runtime dependencies, so every `npm i -g` pulled React and a terminal renderer
+  for nothing.
 
 ## [0.7.5] - 2026-06-28
 

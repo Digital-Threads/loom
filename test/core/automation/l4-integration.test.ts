@@ -44,6 +44,10 @@ describe("L4.7 automation integration (API → runId → done)", () => {
         startSpecRun(rm, db, taskId, "add a refund endpoint", { projectId: "p1", workflowId: "wf1" }, {
           deps: { decomposer, executor },
           candidates: [{ profile: "work" }],
+          // Hermetic: without this the run emits an extra `preflight` warning on
+          // any machine that has no token-pilot installed, and the event-sequence
+          // assertion below fails for a reason that has nothing to do with the DAG.
+          tokenPilotEngaged: () => true,
         }),
     });
 

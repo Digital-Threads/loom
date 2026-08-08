@@ -52,7 +52,7 @@ import {
   type StageAgent,
 } from "../core/pipeline/stage-runners.js";
 import { createAimuxStageAgent } from "../core/pipeline/stage-agent.js";
-import { createTaskSession, parseCompleteness, declaresRemainingWork, detectRateLimit, detectAuthError, languageDirective, type SessionLauncher } from "../core/automation/task-session.js";
+import { createTaskSession, parseCompleteness, declaresRemainingWork, detectRateLimit, detectAuthError, languageDirective, stripResultLine, type SessionLauncher } from "../core/automation/task-session.js";
 import { runImplLoop } from "../core/automation/impl-loop.js";
 import type { SessionControl } from "../core/automation/live-session.js";
 import { createClaudeRuntime } from "../core/runtime/claude-runtime.js";
@@ -451,7 +451,7 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
    *  by /review/fix (manual) and the autopilot review runner (auto-fix). */
   const fixAllFindings = async (id: string, findings: Finding[]): Promise<void> => {
     const list = findings.map((f) => `- [${f.severity}] ${f.file ? `${f.file}: ` : ""}${f.message}`).join("\n");
-    await sessionSend(id, "impl", `Code review found issues. Fix them in the code (real changes, delegate to subagents if needed), then report briefly. Issues:\n${list}\nEnd with the RESULT line.`);
+    await sessionSend(id, "impl", `Code review found issues. Work them by the \`receiving-code-review\` skill: for each finding verify it against the actual code FIRST — implement what holds up, and push back in the report on what doesn't (a reviewer can be wrong; agreeing performatively and "fixing" a non-issue is worse than saying why it isn't one). Fix the real ones in the code (real changes, delegate to subagents if needed), then report briefly. Issues:\n${list}\nEnd with the RESULT line.`);
     const t = getTask(db, id);
     if (t?.repo && isGitRepo(t.repo)) commitWorktree(ensureWorktree(t.repo, id).path, `loom: fix review findings — ${t.title}`);
   };
@@ -1100,6 +1100,24 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
   const IMPL_CONTINUE_PROMPT =
     "Continue: take the NEXT unfinished plan items and carry them through — real code changes plus a test you run red→green. Before 'RESULT: DONE' you MUST have RUN the repo's tests AND build/typecheck and seen them pass (name the commands) with every spec acceptance criterion met; otherwise 'RESULT: NOT DONE — <what's left or unverified>'.";
   const IMPL_MAX_CONTINUES = 6; // bound the auto-continue loop so a huge/looping plan parks instead of running forever
+  const PR_DESCRIBE_PROMPT =
+    "PR stage — write the pull-request description for the work on THIS branch. Follow the `pr-description-format` skill: a Conventional-Commits title line, then why the change exists, what actually changed, and any risk a reviewer should know. " +
+    "Base it on what the branch really changed — read the diff (token-pilot smart_diff) and the spec. Do NOT restate the ticket verbatim. " +
+    "Do NOT run tests or the build, do NOT commit, push or open a PR — Loom does that itself. " +
+    "Return ONLY the description markdown, with nothing wrapped around it.";
+  /** Shortest reply we accept as a real description — anything smaller is an
+   *  apology or a one-liner, and the mechanical body serves the reviewer better. */
+  const PR_BODY_MIN_CHARS = 80;
+  /** Ask the task's own session to write the PR body. Returns undefined on any
+   *  failure so the caller falls back — never throws into the PR stage. */
+  const agentPrDescription = async (id: string): Promise<string | undefined> => {
+    try {
+      const body = stripResultLine(await sessionSend(id, "pr", PR_DESCRIBE_PROMPT));
+      return body.length >= PR_BODY_MIN_CHARS ? body : undefined;
+    } catch {
+      return undefined;
+    }
+  };
   const doneProjectId = () => projectActive()?.projectId ?? "default";
 
   // ── Impl-as-swarm (preview, gated by swarm.impl.enabled) ──────────────────────
@@ -1272,12 +1290,17 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
         // PR. The agent must actually edit files (and run a red→green test).
         if (!implMadeChanges(id))
           return { ok: false, failures: "No code changes were made in the worktree — the implementation produced an empty diff. Actually edit the files the task requires and add a test you run red→green, then report done." };
+        // "tests", not "test": the pass key is plural everywhere (FLOW_DEFAULTS.qa)
+        // and buildQaChecks has no branch for the singular — it fell through to
+        // `skipped(key, "no default runner")`, which reports ok:true. So the gate
+        // that was meant to verify "build + tests" only ever ran the build, on
+        // EVERY repo. The suite is the half that catches a broken implementation.
         let checks;
-        if (deps.qaChecks) checks = deps.qaChecks(["build", "test"]); // injected (tests) — run regardless of worktree
+        if (deps.qaChecks) checks = deps.qaChecks(["build", "tests"]); // injected (tests) — run regardless of worktree
         else {
           const wt = taskCwd(id);
           if (!wt || !isGitRepo(wt)) return { ok: true, failures: "" }; // nothing to run against → trust
-          checks = buildQaChecks(["build", "test"], { repoRoot: wt });
+          checks = buildQaChecks(["build", "tests"], { repoRoot: wt });
         }
         const res = await runQa(checks);
         return { ok: res.passed, failures: res.results.filter((r) => !r.ok).map((r) => `[${r.key}]\n${r.output}`).join("\n\n") };
@@ -1399,11 +1422,20 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
       // pushes on demand via POST /api/tasks/:id/pr. Tests inject deps.prOptions,
       // which wins. sh+repoRoot+branch are passed either way so the description
       // gets a real change summary (commits + diffstat), not just the task spec.
-      const prOpts: PrOptions = deps.prOptions?.(id) ?? {
+      // The PR body is WRITTEN by the agent following `pr-description-format`
+      // (a Loom-bundled skill, so it is always installed): the mechanical
+      // fallback — task title + the spec verbatim — reads like a copy of the
+      // ticket, which is exactly what that skill exists to stop. Best-effort:
+      // any failure, or a reply too short to be a description, falls back to the
+      // mechanical body. The PR stage must never fail over prose.
+      const prInjected = deps.prOptions?.(id);
+      const prBody = prInjected ? undefined : await agentPrDescription(id);
+      const prOpts: PrOptions = prInjected ?? {
         connector: prT?.run_mode === "autopilot",
         sh: realSh,
         repoRoot: prWt,
         branch: worktreeBranch(id),
+        ...(prBody ? { describe: () => prBody } : {}),
       };
       const pr = await runPr(db, id, prOpts);
       pr.description = redactOut(pr.description); // M3: never store/show secrets in the PR body
@@ -2173,7 +2205,15 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
     const t = getTask(db, id);
     if (!t) return c.json({ error: "not found" }, 404);
     const body = (await c.req.json().catch(() => ({}))) as { connector?: unknown; base?: unknown; skipRebase?: unknown };
-    let opts: PrOptions = deps.prOptions?.(id) ?? {};
+    const prInjected = deps.prOptions?.(id);
+    let opts: PrOptions = prInjected ?? {};
+    // Same agent-written body as the autopilot PR stage. Without this the manual
+    // button produced the mechanical fallback while autopilot produced real prose
+    // — two paths to one artifact, disagreeing.
+    if (!prInjected) {
+      const written = await agentPrDescription(id);
+      if (written) opts = { ...opts, describe: () => written };
+    }
     if (body.connector === true) {
       if (!t.repo) return c.json({ error: "task has no repo to push from" }, 400);
       // Sync onto the LIVE base before pushing, so a manual push doesn't ship work
