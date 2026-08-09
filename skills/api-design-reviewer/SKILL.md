@@ -351,38 +351,13 @@ Last-Modified: Wed, 21 Oct 2015 07:28:00 GMT
 - Support fine-grained access control
 - Audit access patterns
 
-## Tools and Scripts
+## No tooling here
 
-### api_linter.py
-Analyzes API specifications for compliance with REST conventions and best practices.
-
-**Features:**
-- OpenAPI/Swagger spec validation
-- Naming convention checks
-- HTTP method usage validation
-- Error format consistency
-- Documentation completeness analysis
-
-### breaking_change_detector.py
-Compares API specification versions to identify breaking changes.
-
-**Features:**
-- Endpoint comparison
-- Schema change detection
-- Field removal/modification tracking
-- Migration guide generation
-- Impact severity assessment
-
-### api_scorecard.py
-Provides comprehensive scoring of API design quality.
-
-**Features:**
-- Multi-dimensional scoring
-- Detailed improvement recommendations
-- Letter grade assessment (A-F)
-- Benchmark comparisons
-- Progress tracking
-
+Upstream ships three Python scripts that lint an OpenAPI document, diff two spec
+versions for breaking changes, and score a design. They are **not** part of this
+copy: a task's repository is arbitrary — usually no OpenAPI document, and no
+guaranteed `python3`. Don't go looking for them. Everything above is applied by
+reading the diff.
 
 ## Best Practices Summary
 

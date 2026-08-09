@@ -34,10 +34,33 @@ describe("apiSurfaceRelevant", () => {
     expect(apiSurfaceRelevant("+++ b/src/types.ts\n+export interface OrderResponse { id: string }")).toBe(true);
   });
 
+  // The breaks that matter most don't add an `export` line — they change or
+  // delete something already exported, which is where the first version of this
+  // gate silently skipped the pass.
+  it("spots a break inside a contract that already existed", () => {
+    // a field renamed inside an existing interface: the export line is context,
+    // and git names the enclosing declaration on the hunk header
+    expect(apiSurfaceRelevant("--- a/src/types.ts\n+++ b/src/types.ts\n@@ -3,7 +3,7 @@ export interface Order {\n-  customerId: string;\n+  buyerId: string;")).toBe(true);
+    // an exported type deleted outright — only `-` lines
+    expect(apiSurfaceRelevant("-export interface LegacyOrder { id: string }")).toBe(true);
+    // an exported function gaining a required parameter
+    expect(apiSurfaceRelevant("-export function createOrder(id: string) {\n+export function createOrder(id: string, actor: User) {")).toBe(true);
+    // a changed status code and error shape
+    expect(apiSurfaceRelevant("-  res.status(404).send();\n+  res.status(410).json({ code: \"gone\" });")).toBe(true);
+  });
+
   it("stays out of the way for a change behind the contract", () => {
     expect(apiSurfaceRelevant("+++ b/src/format-date.ts\n+  return d.toISOString();")).toBe(false);
     expect(apiSurfaceRelevant("+++ b/README.md\n+A paragraph.")).toBe(false);
     expect(apiSurfaceRelevant("")).toBe(false);
+  });
+
+  // The gate exists to save a turn. Firing on prose that merely mentions an API
+  // word spends the turn it was meant to save.
+  it("ignores unchanged lines, comments and doc tags", () => {
+    expect(apiSurfaceRelevant("+  // the graphql layer calls this helper\n+  return n + 1;")).toBe(false);
+    expect(apiSurfaceRelevant("+  /** @apiNote internal only */\n+  const x = 1;")).toBe(false);
+    expect(apiSurfaceRelevant(' app.get("/api/users", handler); // untouched context line\n+  const y = 2;')).toBe(false);
   });
 });
 
