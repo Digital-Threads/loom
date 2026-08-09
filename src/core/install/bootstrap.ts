@@ -72,45 +72,11 @@ export const INSTALL_UNITS: InstallUnit[] = [
     update: pluginUpdate("task-journal@task-journal"),
     requires: ["claude"],
   },
-  // Mandatory third-party plugins Loom's pipeline relies on: code review
-  // (caveman) and QA (qa-skills, canary). Installed as Claude plugins from their
-  // GitHub marketplaces, the same way as token-pilot / task-journal.
-  {
-    id: "caveman",
-    title: "Caveman (code review)",
-    why: "Code-review capability Loom drives at the review stage.",
-    detect: { probe: { cmd: "claude", args: ["plugin", "list"] }, presenceMatch: "caveman@caveman" },
-    steps: [
-      { cmd: "claude", args: ["plugin", "marketplace", "add", "https://github.com/JuliusBrussee/caveman"] },
-      { cmd: "claude", args: ["plugin", "install", "--scope", "{scope}", "caveman@caveman"], scoped: true },
-    ],
-    update: pluginUpdate("caveman@caveman"),
-    requires: ["claude"],
-  },
-  {
-    id: "qa-skills",
-    title: "QA Skills",
-    why: "QA capability Loom drives at the QA stage (smoke / UX / security checks).",
-    detect: { probe: { cmd: "claude", args: ["plugin", "list"] }, presenceMatch: "qa-skills@neonwatty-qa" },
-    steps: [
-      { cmd: "claude", args: ["plugin", "marketplace", "add", "https://github.com/neonwatty/qa-skills"] },
-      { cmd: "claude", args: ["plugin", "install", "--scope", "{scope}", "qa-skills@neonwatty-qa"], scoped: true },
-    ],
-    update: pluginUpdate("qa-skills@neonwatty-qa"),
-    requires: ["claude"],
-  },
-  {
-    id: "canary",
-    title: "Canary (browser QA)",
-    why: "Browser-based QA (record + verify user flows) for the QA stage.",
-    detect: { probe: { cmd: "claude", args: ["plugin", "list"] }, presenceMatch: "canary@canary-marketplace" },
-    steps: [
-      { cmd: "claude", args: ["plugin", "marketplace", "add", "https://github.com/wizenheimer/canary"] },
-      { cmd: "claude", args: ["plugin", "install", "--scope", "{scope}", "canary@canary-marketplace"], scoped: true },
-    ],
-    update: pluginUpdate("canary@canary-marketplace"),
-    requires: ["claude"],
-  },
+  // Loom installs a plugin ONLY for something that cannot travel inside the npm
+  // package — a binary or an MCP server. Everything a stage prompt names is a
+  // skill we ship ourselves (skills/, see skills/README.md), so the pipeline
+  // works on a machine that has no plugins at all. caveman / qa-skills / canary /
+  // superpowers used to be installed here; their skills are vendored instead.
   {
     id: "context-mode",
     title: "Context Mode",
@@ -121,18 +87,6 @@ export const INSTALL_UNITS: InstallUnit[] = [
       { cmd: "claude", args: ["plugin", "install", "--scope", "{scope}", "context-mode@context-mode"], scoped: true },
     ],
     update: pluginUpdate("context-mode@context-mode"),
-    requires: ["claude"],
-  },
-  {
-    id: "superpowers",
-    title: "Superpowers",
-    why: "High-quality skills for brainstorming, planning and writing specs — used by the thinking stages.",
-    detect: { probe: { cmd: "claude", args: ["plugin", "list"] }, presenceMatch: "superpowers@claude-plugins-official" },
-    steps: [
-      { cmd: "claude", args: ["plugin", "marketplace", "add", "https://github.com/anthropics/claude-plugins-official"] },
-      { cmd: "claude", args: ["plugin", "install", "--scope", "{scope}", "superpowers@claude-plugins-official"], scoped: true },
-    ],
-    update: pluginUpdate("superpowers@claude-plugins-official"),
     requires: ["claude"],
   },
 ];

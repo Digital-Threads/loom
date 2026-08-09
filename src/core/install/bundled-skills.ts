@@ -26,6 +26,7 @@ export const BUNDLED_SKILLS = [
   "executing-plans", // work the plan step by step
   "subagent-driven-development", // fan work out to subagents when it fits
   "using-git-worktrees", // referenced by the plan/execute skills above
+  "using-superpowers", // ditto — how the method-skills fit together
   // qa stage
   "verification-before-completion", // prove it works before calling done
   "canary-verify", // read the diff → which user-facing flows are at risk

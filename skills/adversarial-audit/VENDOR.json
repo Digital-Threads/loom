@@ -5,5 +5,5 @@
   "version": "1.13.3",
   "license": "MIT",
   "author": "Jeremy Watt",
-  "adapted": "SKILL.md + references only; the example walkthrough is dropped to keep the npm package small"
+  "adapted": "SKILL.md + references only (the example walkthrough is dropped to keep the package small); references/reflection-protocol.md lived at the plugin root upstream and is copied in beside the skill so the package is self-contained"
 }

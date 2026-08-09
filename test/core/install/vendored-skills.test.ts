@@ -69,6 +69,20 @@ describe("vendored skills", () => {
     }
   });
 
+  // Trimming a vendored skill is fine until you cut a file its SKILL.md reads at
+  // runtime — adversarial-review aborts outright without references/runner.md,
+  // and nothing but a real run would have shown it.
+  it("every file a SKILL.md points at is actually shipped", () => {
+    const REF = /\breferences\/[a-z0-9._-]+\.[a-z]+/gi;
+    for (const name of skillDirs()) {
+      const dir = join(bundledSkillsDir(), name);
+      const body = readFileSync(join(dir, "SKILL.md"), "utf8");
+      for (const ref of new Set(body.match(REF) ?? [])) {
+        expect(existsSync(join(dir, ref)), `${name}: SKILL.md needs ${ref}, which is not bundled`).toBe(true);
+      }
+    }
+  });
+
   it("an adapted copy says why it diverges from upstream", () => {
     for (const name of skillDirs()) {
       const adapted = metaOf(name).adapted;

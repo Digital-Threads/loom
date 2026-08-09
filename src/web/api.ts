@@ -191,13 +191,14 @@ function profileConfigDir(p: { is_source?: boolean; path: string }): string {
 // A Claude plugin row for the Connectors UI. Parsed from `claude plugin list`.
 interface PluginEntry { name: string; version?: string; enabled: boolean; bundled?: boolean }
 
-// Plugins Loom installs and depends on (bootstrap INSTALL_UNITS). Uninstalling or
-// disabling one breaks the pipeline (caveman review / qa-skills / canary) or the
-// agent's tooling (token-pilot / task-journal / context-mode / superpowers), so
-// the UI flags them and the API blocks remove/disable — the user can still force
-// it via the claude CLI if they truly mean to. Matched by the base name (before @).
+// Plugins Loom installs and depends on (bootstrap INSTALL_UNITS). These are the
+// agent's tooling — token-pilot and task-journal are Loom's own modules, and
+// context-mode is what token-pilot leans on — so uninstalling or disabling one
+// breaks the pipeline. The UI flags them and the API blocks remove/disable; the
+// user can still force it via the claude CLI. Skills are NOT here: everything a
+// stage prompt names ships inside Loom (skills/). Matched by base name (before @).
 const BUNDLED_PLUGINS = new Set([
-  "canary", "caveman", "context-mode", "qa-skills", "superpowers", "task-journal", "token-pilot",
+  "context-mode", "task-journal", "token-pilot",
 ]);
 const pluginBaseName = (ref: string): string => ref.split("@")[0];
 
