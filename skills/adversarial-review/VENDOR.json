@@ -1,0 +1,8 @@
+{
+  "skill": "adversarial-review",
+  "source": "loom",
+  "sourceUrl": "https://github.com/Digital-Threads/loom",
+  "version": "0.7.5",
+  "license": "MIT",
+  "author": "Digital Threads"
+}
