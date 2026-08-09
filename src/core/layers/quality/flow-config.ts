@@ -2,7 +2,7 @@
 // reused by swarm L5). Global per-column default + per-task override; the
 // per-task choice wins (Bible §3). Pure — storage (Settings) lands in D6.
 export interface FlowConfig {
-  /** Ordered pass keys: normal | simplify | adversarial | ralph | tests | build |
+  /** Ordered pass keys: normal | simplify | adversarial | persona | tests | build |
    *  browser | custom:<skill>. */
   passes: string[];
 }

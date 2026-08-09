@@ -280,7 +280,7 @@ function relocateSessionForProfile(profileName: string, sessionId: string): void
 }
 
 /** Scale review depth to the task's analysis class: a trivial "chore" gets a
- *  single reviewer — the full self→ralph→adversarial panel (each an opus pass
+ *  single reviewer — the full self→persona→adversarial panel (each an opus pass
  *  over the growing task session) is wasted cost on a one-line change. Features
  *  and bugs keep the whole enabled pipeline. Unknown/empty class → full set, so
  *  this only ever narrows when the analysis explicitly said "chore" (loom-ohky). */
@@ -439,7 +439,24 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
     reviewersDone: string[];
   }
 
-  const hasCommand = deps.hasCommand ?? ((cmd: string) => defaultRun(resolveProbeCmd("which", process.platform), [cmd]).ok);
+  // Probing PATH shells out, so remember the answer: a reviewer pass would
+  // otherwise re-probe on every run and block the server while it does.
+  const commandCache = new Map<string, boolean>();
+  const probeCommand = (cmd: string): boolean => defaultRun(resolveProbeCmd("which", process.platform), [cmd]).ok;
+  const hasCommand = (cmd: string): boolean => {
+    if (deps.hasCommand) return deps.hasCommand(cmd);
+    const cached = commandCache.get(cmd);
+    if (cached !== undefined) return cached;
+    const found = probeCommand(cmd);
+    commandCache.set(cmd, found);
+    return found;
+  };
+
+  /** Findings worth handing to the fix pass. An `info` finding is a note — most
+   *  of all the "this pass was skipped, install X" one — and sending it to the
+   *  impl agent buys a fix turn plus a re-review over a message about a missing
+   *  binary. */
+  const actionableFindings = (findings: Finding[]): Finding[] => findings.filter((f) => f.severity !== "info");
 
   /** Run ONE reviewer in the task's session → its findings (tagged by its key).
    *  A pass whose skill drives an external CLI we don't have returns a visible
@@ -891,7 +908,7 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
     return Array.isArray(v) && v.length ? { passes: v } : undefined;
   };
   /** Reviewers the user enabled (Quality view), in saved order. The host's
-   *  reviewer pipeline (self/ralph/adversarial) is its own catalog, distinct from
+   *  reviewer pipeline (self/persona/adversarial/security) is its own catalog, distinct from
    *  the package's generic review passes, so we resolve against REVIEWER_KEYS here
    *  rather than via resolveFlow. Persisted under flow.review. Empty/unset → all. */
   const resolvedReviewerKeys = (): string[] => {
@@ -1365,7 +1382,7 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
     review: async (_d, id) => {
       // Review runs IN THE TASK'S SESSION (same context, same worktree) so the
       // agent sees the actual code and remembers what it implemented, and as a
-      // PIPELINE of reviewers (self → ralph → adversarial) whose findings
+      // PIPELINE of reviewers (self → persona → adversarial → security) whose findings
       // accumulate. Manual/gated: run the first reviewer and park so the user can
       // approve & run the next via /review/run. Autopilot: run all three.
       const autopilot = getTask(db, id)?.run_mode === "autopilot";
@@ -1373,10 +1390,15 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
         let payload: ReviewPayload | undefined;
         // The security pass is a whole extra agent turn, so autopilot pays for it
         // only when the diff touches a surface a security bug can live on. In
-        // manual mode the user can always run it by hand.
+        // manual mode the user can always run it by hand. An EMPTY diff means we
+        // could not read one (no worktree, unknown base) — for a security gate
+        // that has to mean "run it", not "skip it". And if the filter would leave
+        // no reviewer at all (a config of security alone), keep the configured
+        // set: an unnecessary pass is cheaper than a review stage that dies.
+        const keys = resolvedReviewerKeys();
         const diffText = (await taskDiffText(id)).diff;
-        const enabled = resolvedReviewerKeys().filter((k) => k !== "security" || securityRelevant(diffText));
-        const activeKeys = reviewersForClass(enabled, getSetting<string>(db, `analysis.class.${id}`, ""));
+        const filtered = keys.filter((k) => k !== "security" || !diffText || securityRelevant(diffText));
+        const activeKeys = reviewersForClass(filtered.length ? filtered : keys, getSetting<string>(db, `analysis.class.${id}`, ""));
         for (let i = 0; i < activeKeys.length; i++) {
           const reviewer = REVIEWERS.find((r) => r.key === activeKeys[i])!;
           const findings = await runReviewer(id, reviewer);
@@ -1394,15 +1416,16 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
         // already spent past the auto-fix budget, DON'T pay for a fix attempt that
         // might fail anyway — park with the findings surfaced for a manual fix +
         // re-run (loom-wqzr). 0 = no cap.
-        if (payload!.result.findings.length) {
+        const fixable = actionableFindings(payload!.result.findings);
+        if (fixable.length) {
           const spentNow = getCosts(db, id).filter((r) => r.source === "aimux" && r.metric === "spent").reduce((s, r) => s + r.value, 0);
           const autofixCapUsd = getSetting<number>(db, "review.autofixMaxUsd", 6);
           if (autofixCapUsd > 0 && spentNow >= autofixCapUsd) {
-            recordTurn(id, "review", "Auto-fix skipped (cost cap)", `Review found ${payload!.result.findings.length} issue(s). The task has already spent $${spentNow.toFixed(2)} ≥ the $${autofixCapUsd} auto-fix cap — parking for a manual fix instead of an expensive (and possibly non-converging) auto-fix loop.`);
+            recordTurn(id, "review", "Auto-fix skipped (cost cap)", `Review found ${fixable.length} issue(s). The task has already spent $${spentNow.toFixed(2)} ≥ the $${autofixCapUsd} auto-fix cap — parking for a manual fix instead of an expensive (and possibly non-converging) auto-fix loop.`);
             return { ok: false, needsAttention: true, note: `review auto-fix skipped — cost cap $${autofixCapUsd} reached` };
           }
-          await fixAllFindings(id, payload!.result.findings);
-          payload = await reReviewAfterFix(id, payload!.result.findings);
+          await fixAllFindings(id, fixable);
+          payload = await reReviewAfterFix(id, fixable);
           recordTurn(id, "review", "Auto-fix + re-review (autopilot)", fmtReview(payload.result));
         }
         return { ok: payload!.result.passed, needsAttention: reviewHolds(payload!.result, "autopilot") };
@@ -1411,8 +1434,8 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
       const findings = await runReviewer(id, first);
       const payload = recordReviewer(id, first.key, findings, { reset: true });
       recordTurn(id, "review", `Review — ${first.label}`, fmtReview(payload.result));
-      // Always park: the user approves and runs the next reviewer (ralph, then
-      // adversarial) before the accumulated findings are fixed once at the end.
+      // Always park: the user approves and runs the next reviewer (persona, then
+      // adversarial, then security) before the accumulated findings are fixed once at the end.
       return { ok: payload.result.passed, needsAttention: true };
     },
     qa: async (_d, id) => {
@@ -2601,7 +2624,7 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
     return c.json({ ok: true });
   });
   // Run the NEXT reviewer in the pipeline (or a specific one via {reviewer}).
-  // This is the "approve & run next" action: running ralph/adversarial implies
+  // This is the "approve & run next" action: running persona/adversarial implies
   // the previous reviewer was approved. Findings accumulate; the response's
   // `next` is the reviewer still to run (null when all three are done → Fix all).
   app.post("/api/tasks/:id/review/run", async (c) => {
@@ -2631,8 +2654,8 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
   app.post("/api/tasks/:id/review/fix", (c) => {
     const id = c.req.param("id");
     if (!getTask(db, id)) return c.json({ error: "not found" }, 404);
-    const stored = loadResult<{ result: { findings: { severity: string; message: string; file?: string }[] } }>(id, "review-result");
-    const findings = stored?.result?.findings ?? [];
+    const stored = loadResult<{ result: { findings: Finding[] } }>(id, "review-result");
+    const findings = actionableFindings(stored?.result?.findings ?? []);
     if (!findings.length) return c.json({ error: "no findings to fix" }, 400);
     const projectId = projectActive()?.projectId ?? "default";
     const runId = rm.start({ projectId, taskId: id }, async (ctx) => {
@@ -2641,7 +2664,7 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
         moveToStage(db, id, "impl"); // back to implementation: the card shows the fix is dev work
         await fixAllFindings(id, findings as Finding[]); // fix every accumulated finding at once
         // Re-review (fresh "self" pass) verifying the prior findings; the user can
-        // re-run ralph / adversarial afterwards for another full sweep.
+        // re-run persona / adversarial afterwards for another full sweep.
         const payload = await reReviewAfterFix(id, findings as Finding[]);
         recordTurn(id, "review", "Re-review after fixes", fmtReview(payload.result));
         moveToStage(db, id, "review"); // back to review for the user to see the result + approve

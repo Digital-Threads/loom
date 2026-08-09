@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { BUNDLED_SKILLS } from "../../../src/core/install/bundled-skills.js";
 
 // Loom is self-contained: a stage prompt may only name skills Loom itself ships
 // (skills/, installed into ~/.claude/skills on first run). A `/plugin:command`
@@ -14,12 +15,44 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 const PLUGIN_COMMAND = /\/[a-z][a-z0-9-]*:[a-z][a-z0-9-]*/g;
 
 /** Files that carry the prompts injected into a task session. */
-const PROMPT_FILES = ["src/web/api.ts", "src/core/pipeline/stage-runners.ts", "src/core/automation/task-session.ts"];
+const PROMPT_FILES = [
+  "src/web/api.ts",
+  "src/core/pipeline/stage-runners.ts",
+  "src/core/automation/task-session.ts",
+  "src/core/layers/quality/review.ts",
+];
+
+/** Skills no prompt names directly — they exist because another bundled skill
+ *  links to them, so the agent reaches them by following a cross-reference. */
+const REFERENCED_BY_OTHER_SKILLS = ["using-git-worktrees", "using-superpowers"];
+
+/** Shipped but not yet wired, with the ticket that wires them. All three need
+ *  the PR description to be written by the agent instead of assembled
+ *  mechanically — loom-fpyn. Delete from this list as that lands; an entry here
+ *  is a debt with a name, not a licence to leave a skill dead. */
+const PENDING = ["finishing-a-development-branch", "pr-description-format", "natural-language-response"];
 
 describe("stage prompts", () => {
   it("the detector recognises a plugin command", () => {
     expect("run `/qa-skills:run-qa smoke` for checks".match(PLUGIN_COMMAND)).toEqual(["/qa-skills:run-qa"]);
     expect("then run `/simplify` to flag overcomplication".match(PLUGIN_COMMAND)).toBeNull();
+  });
+
+  // loom-lv1w — the two halves drift apart silently in both directions: a skill
+  // added to skills/ but not to BUNDLED_SKILLS never reaches the user's machine,
+  // so the prompt naming it degrades to nothing; and a skill in the list with no
+  // directory is a copy failure at install time.
+  it("ships exactly the skills in skills/ — no more, no fewer", () => {
+    const onDisk = readdirSync(join(ROOT, "skills"), { withFileTypes: true })
+      .filter((e) => e.isDirectory()).map((e) => e.name).sort();
+    expect([...BUNDLED_SKILLS].sort()).toEqual(onDisk);
+  });
+
+  it("names every bundled skill in some prompt — a skill nobody calls is dead weight", () => {
+    const prompts = PROMPT_FILES.map((f) => readFileSync(join(ROOT, f), "utf8")).join("\n");
+    const exempt = [...REFERENCED_BY_OTHER_SKILLS, ...PENDING];
+    const unused = BUNDLED_SKILLS.filter((s) => !exempt.includes(s) && !prompts.includes(s));
+    expect(unused, `bundled but never named in a prompt: ${unused.join(", ")}`).toEqual([]);
   });
 
   it("name no plugin command — only skills Loom ships", () => {

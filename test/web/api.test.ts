@@ -1078,6 +1078,41 @@ describe("web api — fs browse + PR connector", () => {
     expect((await transcriptOf(a, "rfs")).some((t) => t.stage === "impl" && /исправил/.test(t.output))).toBe(true);
   });
 
+  // Every other pass can be switched off in the Quality view. With only the
+  // security pass left and a diff that doesn't warrant it, the reviewer list
+  // filtered down to nothing and the stage died on an undefined result.
+  it("autopilot review survives a reviewer set that filters down to empty (loom-rk0c)", async () => {
+    createTask(database, { id: "rvempty", title: "RE", run_mode: "autopilot" });
+    const rm = createRunManager();
+    const a = createApi(database, { runManager: rm, reviewPass: (key) => ({ key, run: async () => [] }) });
+    await a.request("/api/flow-config/review", { method: "POST", body: JSON.stringify({ passes: ["security"] }) });
+    await a.request("/api/tasks/rvempty/start", { method: "POST" });
+    await a.request("/api/tasks/rvempty/move", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ stageKey: "review" }) });
+    const { runId } = (await (await a.request("/api/tasks/rvempty/stages/review/run", { method: "POST", body: "{}" })).json()) as { runId: string };
+    await rm.wait(runId);
+    const rev = (await (await a.request("/api/tasks/rvempty/review")).json()) as { result: { passed: boolean } | null };
+    expect(rev.result).not.toBeNull();
+  });
+
+  // A pass that reports "skipped — codex isn't installed" must not be handed to
+  // the impl agent as something to fix: on a machine without codex that would
+  // buy a fix turn plus a re-review on every single task.
+  it("autopilot doesn't pay for a fix pass over info-only findings (loom-rk0c)", async () => {
+    createTask(database, { id: "rvinfo", title: "RI", run_mode: "autopilot" });
+    const rm = createRunManager();
+    let fixCalls = 0;
+    const a = createApi(database, {
+      runManager: rm,
+      stageAgent: async () => { fixCalls++; return "ok\nRESULT: DONE"; },
+      reviewPass: (key) => ({ key, run: async () => [{ pass: key, severity: "info" as const, message: "skipped — codex CLI not installed" }] }),
+    });
+    await a.request("/api/tasks/rvinfo/start", { method: "POST" });
+    await a.request("/api/tasks/rvinfo/move", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ stageKey: "review" }) });
+    const { runId } = (await (await a.request("/api/tasks/rvinfo/stages/review/run", { method: "POST", body: "{}" })).json()) as { runId: string };
+    await rm.wait(runId);
+    expect(fixCalls).toBe(0);
+  });
+
   it("full QA names the bundled canary-verify skill, not a plugin command (loom-05uc)", async () => {
     createTask(database, { id: "qas", title: "QAS", run_mode: "manual" });
     setSetting(database, "qa.mode", "full");
@@ -1119,7 +1154,8 @@ describe("web api — fs browse + PR connector", () => {
     const { runId } = (await (await a.request("/api/tasks/rap/stages/review/run", { method: "POST", body: "{}" })).json()) as { runId: string };
     await rm.wait(runId);
     // all three reviewers, then a 4th "self" verify pass after the auto-fix
-    expect(ran).toEqual(["self", "persona", "adversarial", "self"]);
+    // No worktree here → no diff → the security gate fails closed and runs too.
+    expect(ran).toEqual(["self", "persona", "adversarial", "security", "self"]);
     const rev = (await (await a.request("/api/tasks/rap/review")).json()) as { result: { findings: unknown[] }; reviewersDone: string[] };
     expect(rev.reviewersDone).toEqual(["self"]); // pipeline reset by the re-review
     expect(rev.result.findings.length).toBe(0); // re-review came back clean

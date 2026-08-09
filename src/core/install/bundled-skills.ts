@@ -17,6 +17,7 @@ export const BUNDLED_SKILLS = [
   "requesting-code-review", // drive a rigorous review pass
   "receiving-code-review", // work the fix loop on returned findings
   "adversarial-review", // break the change before it ships
+  "named-persona-adversarial-review", // the persona panel — several senior lenses in turn
   "code-review-format", // consistent finding format
   // brainstorm → spec → rd
   "brainstorming", // brainstorm stage — turn the idea into a design
