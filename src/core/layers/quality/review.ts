@@ -21,6 +21,8 @@ export interface ReviewPass {
 export function reviewPrompt(passKey: string, target: string): string {
   return [
     `Review the work using the "${passKey}" lens.`,
+    "Word each finding by the `code-review-format` skill: what is wrong, what it breaks,",
+    "and the fix — concrete and checkable, no style nits and no praise.",
     'Return ONLY a JSON array of findings: [{ "severity": "bug|warn|info", "message": "...", "file": "..."? }].',
     "Empty array if nothing. No prose.",
     "",
