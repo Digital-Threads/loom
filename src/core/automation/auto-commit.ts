@@ -20,10 +20,14 @@ const defaultGit: GitSh = (args, cwd) => {
 };
 
 // Session/tool artifacts that leak into the worktree cwd — the spawned agent's
-// Claude config and token-pilot runtime files — and must never land in the
-// task's commit/PR (loom-isd). Excluded via the worktree-local git exclude
-// before staging, so a fresh worktree never tracks them.
-const ARTIFACT_PATTERNS = [".claude/", ".token-pilot/", ".token-pilot-fingerprint.json"];
+// Claude config, token-pilot runtime files, and what the QA stage's browser run
+// leaves behind — and must never land in the task's commit/PR (loom-isd).
+// Excluded via the worktree-local git exclude before staging, so a fresh
+// worktree never tracks them. QA droppings matter twice over: committed they
+// pollute the PR, and uncommitted they make `worktreeHasChanges` true, so an
+// implementation re-run that changed nothing would slip past the empty-diff
+// guard.
+const ARTIFACT_PATTERNS = [".claude/", ".token-pilot/", ".token-pilot-fingerprint.json", ".playwright/", ".qa-learnings/"];
 
 function excludeArtifacts(cwd: string, git: GitSh): void {
   const rel = git(["rev-parse", "--git-path", "info/exclude"], cwd).stdout.trim();

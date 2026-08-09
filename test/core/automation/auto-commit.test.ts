@@ -55,12 +55,19 @@ describe("commitWorktree — excludes session/tool artifacts (real git)", () => 
     mkdirSync(join(dir, ".token-pilot"), { recursive: true });
     writeFileSync(join(dir, ".token-pilot/hook-events.jsonl"), "{}\n");
     writeFileSync(join(dir, ".token-pilot-fingerprint.json"), "{}\n");
+    // what a browser QA run leaves behind (loom-u49d)
+    mkdirSync(join(dir, ".playwright"), { recursive: true });
+    writeFileSync(join(dir, ".playwright/cli.config.json"), "{}\n");
+    mkdirSync(join(dir, ".qa-learnings"), { recursive: true });
+    writeFileSync(join(dir, ".qa-learnings/ledger.md"), "# QA Learnings Ledger\n");
 
     expect(commitWorktree(dir, "loom: add x").committed).toBe(true);
     const tracked = g(["ls-files"]).split("\n").filter(Boolean);
     expect(tracked).toContain("index.js");
     expect(tracked.some((f) => f.startsWith(".claude/"))).toBe(false);
     expect(tracked.some((f) => f.startsWith(".token-pilot"))).toBe(false);
+    expect(tracked.some((f) => f.startsWith(".playwright/"))).toBe(false);
+    expect(tracked.some((f) => f.startsWith(".qa-learnings/"))).toBe(false);
   });
 });
 

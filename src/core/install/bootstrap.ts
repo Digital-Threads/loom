@@ -90,12 +90,18 @@ export const INSTALL_UNITS: InstallUnit[] = [
     requires: ["claude"],
   },
   // The one thing browser QA needs that cannot be an npm file in this package:
-  // a browser. The skills that drive it (playwright-runner, use-profiles) ship
-  // in skills/; this unit brings the CLI and one browser binary. Chromium only —
-  // the QA stage exercises the app's flows, it does not certify cross-browser
-  // support, and the other two engines would triple the download. Fetching the
-  // browser is optional: a machine with no network still gets a working Loom,
-  // and the QA stage says so instead of pretending it ran a browser check.
+  // a browser. `playwright-cli` describes its own commands (`--help`), so the QA
+  // stage drives it directly — no skill in between. Chromium only: the stage
+  // exercises this change's flows, it does not certify cross-browser support,
+  // and the other two engines would triple the download.
+  //
+  // `install-browser`, NOT `install` — the latter only initialises a workspace
+  // (and writes a config file into whatever directory it runs from), so it would
+  // report success while leaving no browser on disk. Downloading the browser is
+  // optional: a machine with no network still gets a working Loom, and the QA
+  // prompt makes the agent say the browser part was skipped. It also runs as the
+  // `update` step, so a machine that has the CLI but never got a browser retries
+  // on the next onboarding instead of being skipped forever.
   {
     id: "playwright",
     title: "Playwright (browser QA)",
@@ -103,8 +109,9 @@ export const INSTALL_UNITS: InstallUnit[] = [
     detect: { probe: { cmd: "which", args: ["playwright-cli"] } },
     steps: [
       { cmd: "npm", args: ["install", "-g", "@playwright/cli@latest"] },
-      { cmd: "playwright-cli", args: ["install", "chromium"], optional: true },
+      { cmd: "playwright-cli", args: ["install-browser", "chromium"], optional: true },
     ],
+    update: [{ cmd: "playwright-cli", args: ["install-browser", "chromium"], optional: true }],
   },
 ];
 

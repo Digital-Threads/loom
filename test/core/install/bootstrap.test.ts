@@ -59,6 +59,17 @@ it("task-journal's prebuilt-binary download fails -> task-journal fails, other p
   expect(summary.installed).toEqual(["claude", "token-pilot", "context-mode", "playwright"]);
 });
 
+// `playwright-cli install` only initialises a workspace (and drops a config file
+// in whatever directory it runs from); the browser comes from `install-browser`.
+// Getting this wrong installs no browser at all while reporting success.
+it("the playwright unit downloads a browser, not just a workspace", () => {
+  const unit = INSTALL_UNITS.find((u) => u.id === "playwright")!;
+  const browserStep = unit.steps.find((s) => "cmd" in s && s.cmd === "playwright-cli");
+  expect(browserStep && "args" in browserStep ? browserStep.args[0] : "").toBe("install-browser");
+  // and it retries on a machine that already has the CLI but no browser
+  expect(unit.update?.length).toBeGreaterThan(0);
+});
+
 it("emits a final done event with the summary", async () => {
   const { run } = fake();
   const { events } = await plan(run);

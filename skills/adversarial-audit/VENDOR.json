@@ -5,5 +5,5 @@
   "version": "1.13.3",
   "license": "MIT",
   "author": "Jeremy Watt",
-  "adapted": "SKILL.md + references only (the example walkthrough is dropped to keep the package small); references/reflection-protocol.md lived at the plugin root upstream and is copied in beside the skill so the package is self-contained"
+  "adapted": "SKILL.md + references only (the example walkthrough is dropped to keep the package small); references/reflection-protocol.md lived at the plugin root upstream and is copied in beside the skill; its pointers to /review-learnings and /submit-learnings are removed — those are qa-skills commands Loom does not ship, so the agent would have told the user to run something that does not exist"
 }

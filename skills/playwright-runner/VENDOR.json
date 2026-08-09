@@ -1,9 +1,0 @@
-{
-  "skill": "playwright-runner",
-  "source": "qa-skills",
-  "sourceUrl": "https://github.com/neonwatty/qa-skills",
-  "version": "1.13.3",
-  "license": "MIT",
-  "author": "Jeremy Watt",
-  "adapted": "references/reflection-protocol.md lived at the plugin root upstream and is copied in beside the skill so the package is self-contained"
-}
