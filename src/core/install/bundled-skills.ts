@@ -21,6 +21,7 @@ export const BUNDLED_SKILLS = [
   "code-review-format", // consistent finding format
   // brainstorm → spec → rd
   "brainstorming", // brainstorm stage — turn the idea into a design
+  "grilling", // …and its deep pass: interview until nothing is left to decide
   "writing-plans", // spec + rd stages — design doc / task breakdown
   "to-tickets", // rd stage — slice the plan into tracer bullets with blocking edges
   // impl stage

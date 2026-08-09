@@ -5,7 +5,7 @@
 import { randomBytes } from "node:crypto";
 import type Database from "better-sqlite3";
 import { STAGE_KEYS, getStages, updateStageStatus } from "../store/db.js";
-import { setSetting } from "../store/settings.js";
+import { setSetting, getSetting } from "../store/settings.js";
 import {
   createArtifact,
   latestArtifact,
@@ -122,7 +122,8 @@ export async function brainstormTurn(
   const history = getChatMessages(db, taskId, "brainstorm")
     .map((m) => `${m.role}: ${m.content}`)
     .join("\n");
-  const question = (await agent(brainstormPrompt(history))).trim();
+  const deep = getSetting<boolean>(db, `ultracode.${taskId}`, false);
+  const question = (await agent(brainstormPrompt(history, { deep }))).trim();
   appendChatMessage(db, { id: id("msg"), taskId, stage: "brainstorm", role: "agent", content: question });
   return question;
 }
@@ -131,15 +132,27 @@ export async function brainstormTurn(
  *  spec — the UI watches for it to offer "move to spec". */
 export const BRAINSTORM_READY = "READY";
 
-export function brainstormPrompt(history: string): string {
+/** `deep` turns the dialog from "stop as soon as it's clear" into a grilling:
+ *  walk every branch of the decision tree instead. It costs many more turns, so
+ *  it is opt-in per task (ultracode) — on a task the user already marked as
+ *  expensive, an hour of questions beats building the wrong thing. */
+export function brainstormPrompt(history: string, opts: { deep?: boolean } = {}): string {
   return [
     "You are running a brainstorming dialog, ONE question at a time.",
     "Lean on the `brainstorming` skill's technique — surface hidden",
     "assumptions, weigh 2-3 approaches — but keep THIS one-question-at-a-time flow.",
     "Ask the single most useful next question to pin down the task.",
+    ...(opts.deep
+      ? [
+          "This task asked for the DEEP pass: follow the `grilling` skill — interview relentlessly,",
+          "walk down every branch of the decision tree and resolve the dependencies between",
+          "decisions one by one, and give your recommended answer with each question.",
+          "Look facts up yourself (read the code, run a command); only DECISIONS go to the human.",
+          "Do not settle for the first coherent story — stop only when there is nothing left to decide.",
+        ]
+      : ["Keep the dialog short: stop as soon as the goal, scope and constraints are clear."]),
     "When you already have ENOUGH to write a clear spec, do NOT ask another question —",
     `instead reply with exactly: ${BRAINSTORM_READY} — <one short sentence on why it's clear enough>.`,
-    "Keep the dialog short: stop as soon as the goal, scope and constraints are clear.",
     "Return only the question (or the READY line), no preamble.",
     "",
     "CONVERSATION:",
