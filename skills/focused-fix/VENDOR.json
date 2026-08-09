@@ -1,0 +1,9 @@
+{
+  "skill": "focused-fix",
+  "source": "engineering-advanced-skills",
+  "sourceUrl": "https://github.com/alirezarezvani/claude-skills",
+  "version": "2.9.0",
+  "license": "MIT",
+  "author": "Reza Rezvani",
+  "adapted": "cross-references rewritten from superpowers:<skill> to the bare name, so they resolve to the copies Loom ships rather than requiring the superpowers plugin"
+}

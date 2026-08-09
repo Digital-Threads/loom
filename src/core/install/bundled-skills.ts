@@ -41,6 +41,7 @@ export const BUNDLED_SKILLS = [
   "pr-description-format", // the PR text Loom writes
   // cross-cutting
   "systematic-debugging", // any stage that hits a bug
+  "focused-fix", // …and a bug task where the whole module needs repairing
   "natural-language-response", // human-readable output (matches the session rules)
 ];
 

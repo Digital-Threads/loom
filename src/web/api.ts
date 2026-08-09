@@ -110,7 +110,7 @@ import { isValidMarketplaceSource } from "../core/install/install.js";
 import { INSTALL_UNITS, runInstallPlan } from "../core/install/bootstrap.js";
 import { defaultDeps, defaultRun } from "../core/install/runner.js";
 import { resolveProbeCmd } from "../core/install/recipe.js";
-import { RD_PROMPT, IMPL_PROMPT, IMPL_CONTINUE_PROMPT, PR_PROMPT } from "../core/pipeline/stage-prompts.js";
+import { RD_PROMPT, IMPL_PROMPT, IMPL_BUG_PROMPT, IMPL_CONTINUE_PROMPT, PR_PROMPT } from "../core/pipeline/stage-prompts.js";
 import { installBundledSkills, type SkillsInstallResult } from "../core/install/bundled-skills.js";
 import { makeShellRunner } from "../core/install/shell-runner.js";
 import type { CmdRunner, InstallDeps } from "../core/install/types.js";
@@ -1349,7 +1349,9 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
         settled,
         overBudget,
         prompts: {
-          first: IMPL_PROMPT + lessonsBlock(),
+          // A bug gets the prompt that starts from finding the cause; the
+          // analysis stage already classified the task (loom-jyhv).
+          first: (getSetting<string>(db, `analysis.class.${id}`, "") === "bug" ? IMPL_BUG_PROMPT : IMPL_PROMPT) + lessonsBlock(),
           cont: IMPL_CONTINUE_PROMPT,
           fail: (failures) => `You reported done, but the build/tests FAILED when I ran them. Fix the code until they pass, and re-run them yourself. Failures:\n${failures}\nEnd with the RESULT line.`,
         },

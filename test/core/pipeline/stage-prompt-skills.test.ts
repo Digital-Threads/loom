@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BUNDLED_SKILLS } from "../../../src/core/install/bundled-skills.js";
-import { RD_PROMPT, IMPL_PROMPT, PR_PROMPT } from "../../../src/core/pipeline/stage-prompts.js";
+import { RD_PROMPT, IMPL_PROMPT, IMPL_BUG_PROMPT, PR_PROMPT } from "../../../src/core/pipeline/stage-prompts.js";
 
 // Loom is self-contained: a stage prompt may only name skills Loom itself ships
 // (skills/, installed into ~/.claude/skills on first run). A `/plugin:command`
@@ -83,6 +83,15 @@ describe("stage prompts", () => {
     expect(PR_PROMPT).toContain("`pr-description-format`");
     expect(PR_PROMPT).toContain("`natural-language-response`");
     expect(PR_PROMPT).toContain("`finishing-a-development-branch`");
+  });
+
+  // loom-jyhv — focused-fix says outright it is NOT for a single bug; that's
+  // systematic-debugging's job. So the bug prompt offers both and lets the agent
+  // say which case it is, rather than applying one against its own boundary.
+  it("the bug prompt distinguishes one defect from a broken module", () => {
+    expect(IMPL_BUG_PROMPT).toContain("`focused-fix`");
+    expect(IMPL_BUG_PROMPT).toContain("`systematic-debugging`");
+    expect(IMPL_PROMPT).not.toContain("`focused-fix`"); // feature work doesn't carry it
   });
 
   it("name no plugin command — only skills Loom ships", () => {

@@ -15,6 +15,17 @@ export const IMPL_PROMPT =
   "The bar for 'RESULT: DONE' is high and FACTUAL, never a claim: (1) the ENTIRE plan is implemented; (2) every behaviour change is covered by a test you ACTUALLY RAN and watched go red→green — an untested change is NOT done; (3) you RAN the repo's test suite AND its build/typecheck and they PASS — name the exact commands you ran; (4) every acceptance criterion in the spec is met (re-read it). " +
   "If you cannot run the tests/build, or anything is unfinished or unverified, end with 'RESULT: NOT DONE — <what's left or what you could not verify>'. Write 'RESULT: DONE' ONLY on a green test+build run you performed yourself — never on the strength of 'it should work'.";
 
+/** A bug task's implementation turn. Same bar, different way in: a bug starts
+ *  from a symptom, so the first job is finding what actually causes it. Which
+ *  skill fits depends on the size of the breakage, and only the agent looking at
+ *  the code can tell — focused-fix says outright it is not for a single defect. */
+export const IMPL_BUG_PROMPT =
+  "This task is a BUG. Before changing anything, work out what actually causes it — a fix aimed at the symptom leaves the bug in the code. " +
+  "One defect with a clear symptom: follow `systematic-debugging` — reproduce it, narrow it down, prove the cause, then fix that. " +
+  "A whole feature or module that no longer works: follow `focused-fix` instead — map the dependencies, read the logs and tests, repair it end to end rather than patching the first broken call. " +
+  "Say which of the two this is and why, before you start. " +
+  IMPL_PROMPT;
+
 /** The PR body — the one artifact from a run that a human outside it reads. */
 export const PR_PROMPT =
   "PR stage. Write the pull-request description for the work in this task, following the `pr-description-format` skill for the shape and `natural-language-response` for the voice: plain human language, what changed and why it was worth changing, no filler and no restating the diff line by line. " +
