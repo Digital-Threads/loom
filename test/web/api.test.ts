@@ -1220,7 +1220,10 @@ describe("web api — fs browse + PR connector", () => {
   it("autopilot parks at pr when no PR was opened, instead of marking done (loom-sd0k)", async () => {
     createTask(database, { id: "prk", title: "PRpark", route: ["pr", "done"], run_mode: "autopilot" });
     startTask(database, "prk");
-    const a = createApi(database); // no connector → description-only, pr.created=false
+    // no connector → description-only, pr.created=false. The PR body is written
+    // by the agent now, so the stage needs one injected or it would spawn a real
+    // session (loom-fpyn).
+    const a = createApi(database, { stageAgent: async () => "# PRpark\n\nWhat changed and why." });
     const res = (await (await a.request("/api/tasks/prk/run-stage", { method: "POST", body: "{}" })).json()) as { stoppedAt: string | null };
     expect(res.stoppedAt).toBe("pr"); // parked for the human to open the (irreversible) PR
     expect(getTask(database, "prk")?.status).not.toBe("done");

@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BUNDLED_SKILLS } from "../../../src/core/install/bundled-skills.js";
-import { RD_PROMPT, IMPL_PROMPT } from "../../../src/core/pipeline/stage-prompts.js";
+import { RD_PROMPT, IMPL_PROMPT, PR_PROMPT } from "../../../src/core/pipeline/stage-prompts.js";
 
 // Loom is self-contained: a stage prompt may only name skills Loom itself ships
 // (skills/, installed into ~/.claude/skills on first run). A `/plugin:command`
@@ -28,11 +28,10 @@ const PROMPT_FILES = [
  *  links to them, so the agent reaches them by following a cross-reference. */
 const REFERENCED_BY_OTHER_SKILLS = ["using-git-worktrees", "using-superpowers"];
 
-/** Shipped but not yet wired, with the ticket that wires them. All three need
- *  the PR description to be written by the agent instead of assembled
- *  mechanically — loom-fpyn. Delete from this list as that lands; an entry here
- *  is a debt with a name, not a licence to leave a skill dead. */
-const PENDING = ["finishing-a-development-branch", "pr-description-format", "natural-language-response"];
+/** Shipped but not yet wired, each with the ticket that wires it. An entry here
+ *  is a debt with a name, not a licence to leave a skill dead. Empty is the
+ *  healthy state. */
+const PENDING: string[] = [];
 
 describe("stage prompts", () => {
   it("the detector recognises a plugin command", () => {
@@ -76,6 +75,14 @@ describe("stage prompts", () => {
     expect(RD_PROMPT).toContain("`writing-plans`");
     // …and the slicing method belongs to planning, not to implementation.
     expect(IMPL_PROMPT).not.toContain("`to-tickets`");
+  });
+
+  // loom-fpyn — the PR body is the one artifact a human outside the run reads,
+  // so it is written, not assembled from the task's own fields.
+  it("the PR stage names the skills that shape its text", () => {
+    expect(PR_PROMPT).toContain("`pr-description-format`");
+    expect(PR_PROMPT).toContain("`natural-language-response`");
+    expect(PR_PROMPT).toContain("`finishing-a-development-branch`");
   });
 
   it("name no plugin command — only skills Loom ships", () => {

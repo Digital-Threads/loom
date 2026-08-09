@@ -110,7 +110,7 @@ import { isValidMarketplaceSource } from "../core/install/install.js";
 import { INSTALL_UNITS, runInstallPlan } from "../core/install/bootstrap.js";
 import { defaultDeps, defaultRun } from "../core/install/runner.js";
 import { resolveProbeCmd } from "../core/install/recipe.js";
-import { RD_PROMPT, IMPL_PROMPT, IMPL_CONTINUE_PROMPT } from "../core/pipeline/stage-prompts.js";
+import { RD_PROMPT, IMPL_PROMPT, IMPL_CONTINUE_PROMPT, PR_PROMPT } from "../core/pipeline/stage-prompts.js";
 import { installBundledSkills, type SkillsInstallResult } from "../core/install/bundled-skills.js";
 import { makeShellRunner } from "../core/install/shell-runner.js";
 import type { CmdRunner, InstallDeps } from "../core/install/types.js";
@@ -1476,6 +1476,10 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
         sh: realSh,
         repoRoot: prWt,
         branch: worktreeBranch(id),
+        // The agent has the whole task in this session — spec, what it built,
+        // what review and QA found — so it writes the body. Assembling one from
+        // the task's own title and spec describes the request, not the change.
+        describe: () => sessionSend(id, "pr", PR_PROMPT),
       };
       const pr = await runPr(db, id, prOpts);
       pr.description = redactOut(pr.description); // M3: never store/show secrets in the PR body

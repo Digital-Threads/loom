@@ -13,8 +13,10 @@ const id = () => `art_${randomBytes(6).toString("hex")}`;
 export type Sh = (cmd: string, args: string[], cwd?: string) => Promise<{ code: number; stdout: string }>;
 
 export interface PrOptions {
-  /** Custom description builder (e.g. wraps `task-journal export-pr`). */
-  describe?: () => string;
+  /** Custom description builder — the agent writing the body, or a test's stub.
+   *  May be async; a rejection falls back to the mechanical description so the
+   *  stage still produces a PR body. */
+  describe?: () => string | Promise<string>;
   /** When set with sh+branch+repoRoot, push + `gh pr create`. */
   connector?: boolean;
   base?: string;
@@ -87,7 +89,18 @@ export async function defaultBranch(sh: Sh, repoRoot: string): Promise<string> {
  *  Bitbucket alike). Best-effort but never silent: no remote / push failure comes
  *  back as `error`. Async (the sh spawns git): a sync spawn would block the loop. */
 export async function runPr(db: Database.Database, taskId: string, opts: PrOptions = {}): Promise<PrResult> {
-  let description = opts.describe ? opts.describe() : defaultDescription(db, taskId);
+  // The agent writes the body; if that call fails (a dead session, a timeout) we
+  // still ship a PR — assembled from the task and its spec — rather than parking
+  // the stage over prose.
+  let description = defaultDescription(db, taskId);
+  if (opts.describe) {
+    try {
+      const written = (await opts.describe()).trim();
+      if (written) description = written;
+    } catch {
+      /* keep the mechanical description */
+    }
+  }
   // Base ref shared by the change summary and the push target.
   const base = opts.sh && opts.repoRoot ? (opts.base ?? (await defaultBranch(opts.sh, opts.repoRoot))) : (opts.base ?? "");
   // Append a summary of what actually changed (commits + diffstat) so the PR body
