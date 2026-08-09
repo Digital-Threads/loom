@@ -16,6 +16,7 @@ const REVIEWERS = [
   { key: "self", label: "quality.reviewer.self.label", desc: "quality.reviewer.self.desc" },
   { key: "persona", label: "Persona panel", desc: "quality.reviewer.persona.desc" },
   { key: "adversarial", label: "Adversarial", desc: "quality.reviewer.adversarial.desc" },
+  { key: "api", label: "API contract", desc: "quality.reviewer.api.desc" },
   { key: "security", label: "Security", desc: "quality.reviewer.security.desc" },
 ];
 

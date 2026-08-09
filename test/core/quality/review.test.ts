@@ -4,6 +4,7 @@ import {
   dedupeFindings,
   reviewPrompt,
   securityRelevant,
+  apiSurfaceRelevant,
   type ReviewPass,
   type Finding,
 } from "../../../src/core/quality/review.js";
@@ -21,6 +22,22 @@ describe("securityRelevant", () => {
     expect(securityRelevant("+++ b/README.md\n+A paragraph about the layout.")).toBe(false);
     expect(securityRelevant("+++ b/src/format-date.ts\n+  return d.toISOString().slice(0, 10);")).toBe(false);
     expect(securityRelevant("")).toBe(false);
+  });
+});
+
+describe("apiSurfaceRelevant", () => {
+  // loom-8sm9 — the API pass is another whole agent turn, and most changes
+  // don't touch a contract anyone else depends on.
+  it("spots a change to a route, a schema or an exported contract", () => {
+    expect(apiSurfaceRelevant('+++ b/src/routes/users.ts\n+  app.get("/api/users/:id", handler);')).toBe(true);
+    expect(apiSurfaceRelevant("+++ b/openapi.yaml\n+  /orders:\n+    post:")).toBe(true);
+    expect(apiSurfaceRelevant("+++ b/src/types.ts\n+export interface OrderResponse { id: string }")).toBe(true);
+  });
+
+  it("stays out of the way for a change behind the contract", () => {
+    expect(apiSurfaceRelevant("+++ b/src/format-date.ts\n+  return d.toISOString();")).toBe(false);
+    expect(apiSurfaceRelevant("+++ b/README.md\n+A paragraph.")).toBe(false);
+    expect(apiSurfaceRelevant("")).toBe(false);
   });
 });
 

@@ -42,6 +42,7 @@ export const BUNDLED_SKILLS = [
   // cross-cutting
   "systematic-debugging", // any stage that hits a bug
   "focused-fix", // …and a bug task where the whole module needs repairing
+  "api-design-reviewer", // review pass for a change that moves a public contract
   "natural-language-response", // human-readable output (matches the session rules)
 ];
 

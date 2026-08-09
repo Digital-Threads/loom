@@ -617,7 +617,7 @@ describe("web api", () => {
     const app2 = createApi(db);
     // review resolves the host reviewer catalog (self/ralph/adversarial), not the
     // package's generic passes; qa still resolves via the package default.
-    expect(await (await app2.request("/api/flow-config/review")).json()).toEqual({ passes: ["self", "persona", "adversarial", "security"] });
+    expect(await (await app2.request("/api/flow-config/review")).json()).toEqual({ passes: ["self", "persona", "adversarial", "api", "security"] });
     expect(await (await app2.request("/api/flow-config/qa")).json()).toEqual({ passes: ["tests", "build"] });
   });
 
@@ -627,7 +627,7 @@ describe("web api", () => {
     expect(await (await app2.request("/api/flow-config/review")).json()).toEqual({ passes: ["adversarial", "self"] });
     // disabling all reviewers falls back to the full default order (symmetric with QA)
     await app2.request("/api/flow-config/review", { method: "POST", body: JSON.stringify({ passes: [] }) });
-    expect(await (await app2.request("/api/flow-config/review")).json()).toEqual({ passes: ["self", "persona", "adversarial", "security"] });
+    expect(await (await app2.request("/api/flow-config/review")).json()).toEqual({ passes: ["self", "persona", "adversarial", "api", "security"] });
   });
 
   // The pass that used to be a home-grown "iterative deepening" loop is now the
@@ -1155,7 +1155,7 @@ describe("web api — fs browse + PR connector", () => {
     await rm.wait(runId);
     // all three reviewers, then a 4th "self" verify pass after the auto-fix
     // No worktree here → no diff → the security gate fails closed and runs too.
-    expect(ran).toEqual(["self", "persona", "adversarial", "security", "self"]);
+    expect(ran).toEqual(["self", "persona", "adversarial", "api", "security", "self"]);
     const rev = (await (await a.request("/api/tasks/rap/review")).json()) as { result: { findings: unknown[] }; reviewersDone: string[] };
     expect(rev.reviewersDone).toEqual(["self"]); // pipeline reset by the re-review
     expect(rev.result.findings.length).toBe(0); // re-review came back clean

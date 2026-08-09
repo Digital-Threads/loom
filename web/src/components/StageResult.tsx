@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import type { LoomClient, ReviewResult, QaResult, PrResult } from "../api";
 
-const REVIEWER_ORDER = ["self", "persona", "adversarial", "security"] as const;
-const REVIEWER_LABELS: Record<string, string> = { self: "Self review", persona: "Persona panel", adversarial: "Adversarial", security: "Security" };
+const REVIEWER_ORDER = ["self", "persona", "adversarial", "api", "security"] as const;
+const REVIEWER_LABELS: Record<string, string> = { self: "Self review", persona: "Persona panel", adversarial: "Adversarial", api: "API contract", security: "Security" };
 
 // Structured result card for the review / qa stages — the findings table and
 // check pass/fail list, shown above the transcript so the outcome is scannable

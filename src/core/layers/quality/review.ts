@@ -44,6 +44,18 @@ export function securityRelevant(diff: string): boolean {
   return SECURITY_SIGNALS.test(diff);
 }
 
+// A contract someone outside this codebase depends on: a route, a schema, a
+// published type. Same trade as the security gate — one wasted pass costs a
+// turn, a missed one ships a break to whoever is calling.
+const API_SURFACE_SIGNALS =
+  /(\.(get|post|put|patch|delete)\s*\(\s*["'`]\/|@(Get|Post|Put|Patch|Delete|Controller|Route|Api\w*)\b|\b(openapi|swagger|graphql|proto)\b|^\+\+\+.*\.(proto|graphql|gql)\b|^\+\+\+.*\bopenapi|^\+\s*export\s+(interface|type|enum)\b|^\+\s*(type|input)\s+\w+\s*\{)/im;
+
+/** Whether this diff changes a contract callers depend on — an HTTP route, a
+ *  schema file, or an exported type/interface. */
+export function apiSurfaceRelevant(diff: string): boolean {
+  return API_SURFACE_SIGNALS.test(diff);
+}
+
 /** Parse a review agent's JSON output into Findings (defensive; bad → []). */
 export function parseFindings(passKey: string, text: string): Finding[] {
   const m = text.match(/\[[\s\S]*\]/);

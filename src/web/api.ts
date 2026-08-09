@@ -103,7 +103,7 @@ import { isValidSkillName } from "../core/skills/skills.js";
 import { reviewAction, reviewHolds, type ReviewAction } from "../core/quality/review-runner.js";
 import { runQa, type QaCheck } from "../core/quality/qa-runner.js";
 import { resolveQaMode } from "../core/quality/qa-mode.js";
-import { reviewPrompt, parseFindings, aggregateFindings, securityRelevant, type ReviewPass, type Finding, type ReviewResult } from "../core/quality/review.js";
+import { reviewPrompt, parseFindings, aggregateFindings, securityRelevant, apiSurfaceRelevant, type ReviewPass, type Finding, type ReviewResult } from "../core/quality/review.js";
 import { computeLessons, lessonsPromptBlock, lessonToSkillDescription, type Lesson, type LessonFinding, type LessonCorrection } from "../core/learning/lessons.js";
 import { checkPrerequisites, type PrereqReport } from "../core/doctor/prereqs.js";
 import { isValidMarketplaceSource } from "../core/install/install.js";
@@ -423,6 +423,12 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
       needs: "codex",
       instruction:
         "Use the `adversarial-review` skill on the current code changes — try to break the solution (edge cases, invalid input, races, bypassing checks). Return the issues you find." + REVIEW_NO_RUN,
+    },
+    {
+      key: "api",
+      label: "API contract",
+      instruction:
+        "Use the `api-design-reviewer` skill on the current code changes, judging the diff: what does this change break for an existing caller — a removed or renamed field, a stricter requirement, a changed status code or error shape, a moved route? Then convention and design problems on the surface it touches. Nothing about the code behind the contract; other passes cover that." + REVIEW_NO_RUN,
     },
     {
       key: "security",
@@ -1405,7 +1411,9 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
         // set: an unnecessary pass is cheaper than a review stage that dies.
         const keys = resolvedReviewerKeys();
         const diffText = (await taskDiffText(id)).diff;
-        const filtered = keys.filter((k) => k !== "security" || !diffText || securityRelevant(diffText));
+        const filtered = keys.filter((k) =>
+          (k !== "security" || !diffText || securityRelevant(diffText)) &&
+          (k !== "api" || !diffText || apiSurfaceRelevant(diffText)));
         const activeKeys = reviewersForClass(filtered.length ? filtered : keys, getSetting<string>(db, `analysis.class.${id}`, ""));
         for (let i = 0; i < activeKeys.length; i++) {
           const reviewer = REVIEWERS.find((r) => r.key === activeKeys[i])!;
