@@ -110,6 +110,7 @@ import { isValidMarketplaceSource } from "../core/install/install.js";
 import { INSTALL_UNITS, runInstallPlan } from "../core/install/bootstrap.js";
 import { defaultDeps, defaultRun } from "../core/install/runner.js";
 import { resolveProbeCmd } from "../core/install/recipe.js";
+import { RD_PROMPT, IMPL_PROMPT, IMPL_CONTINUE_PROMPT } from "../core/pipeline/stage-prompts.js";
 import { installBundledSkills, type SkillsInstallResult } from "../core/install/bundled-skills.js";
 import { makeShellRunner } from "../core/install/shell-runner.js";
 import type { CmdRunner, InstallDeps } from "../core/install/types.js";
@@ -1142,16 +1143,8 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
   // task's ONE session. R&D = planning (decompose into self-sufficient subtasks,
   // NO code) → stored for review. Implementation = execute the plan in the task
   // worktree → auto-commit so PR has content. Both honour the completeness-gate.
-  const RD_PROMPT =
-    "R&D stage — planning. Follow the `writing-plans` skill for the shape of the plan and `to-tickets` for the slicing: break the task into self-sufficient subtasks that are tracer bullets — each cuts a narrow but COMPLETE path through every layer and is verifiable on its own, not a horizontal slice of one layer. Give each subtask what it delivers, the subtasks that block it, and the done criterion. A wide mechanical refactor is the exception: sequence it expand → migrate in batches → contract instead of forcing it into one slice. Do NOT write code yet. At the end state the status on the RESULT line.";
-  const IMPL_PROMPT =
-    "Implementation stage. Work by the `executing-plans` skill (step through the WHOLE plan — all subtasks/epics, not just the first), `implement` (agree the seams, then drive them red→green) and `test-driven-development` (failing test first → minimal code → refactor); when stuck, `systematic-debugging`. " +
-    "This is someone else's repository: follow `surgical-change` — establish the baseline before editing so you can tell what YOU broke, then make the smallest change that does the job, in the surrounding style, touching nothing the task doesn't require. " +
-    "Make real changes to the code, delegating to subagents (`subagent-driven-development`) when useful. " +
-    "The bar for 'RESULT: DONE' is high and FACTUAL, never a claim: (1) the ENTIRE plan is implemented; (2) every behaviour change is covered by a test you ACTUALLY RAN and watched go red→green — an untested change is NOT done; (3) you RAN the repo's test suite AND its build/typecheck and they PASS — name the exact commands you ran; (4) every acceptance criterion in the spec is met (re-read it). " +
-    "If you cannot run the tests/build, or anything is unfinished or unverified, end with 'RESULT: NOT DONE — <what's left or what you could not verify>'. Write 'RESULT: DONE' ONLY on a green test+build run you performed yourself — never on the strength of 'it should work'.";
-  const IMPL_CONTINUE_PROMPT =
-    "Continue: take the NEXT unfinished plan items and carry them through — real code changes plus a test you run red→green. Before 'RESULT: DONE' you MUST have RUN the repo's tests AND build/typecheck and seen them pass (name the commands) with every spec acceptance criterion met; otherwise 'RESULT: NOT DONE — <what's left or unverified>'.";
+  // The stage instructions live in ../core/pipeline/stage-prompts.js (imported
+  // above) so a test can assert what a GIVEN stage tells the agent.
   const IMPL_MAX_CONTINUES = 6; // bound the auto-continue loop so a huge/looping plan parks instead of running forever
   const doneProjectId = () => projectActive()?.projectId ?? "default";
 

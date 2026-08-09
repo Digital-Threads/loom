@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BUNDLED_SKILLS } from "../../../src/core/install/bundled-skills.js";
+import { RD_PROMPT, IMPL_PROMPT } from "../../../src/core/pipeline/stage-prompts.js";
 
 // Loom is self-contained: a stage prompt may only name skills Loom itself ships
 // (skills/, installed into ~/.claude/skills on first run). A `/plugin:command`
@@ -17,6 +18,7 @@ const PLUGIN_COMMAND = /\/[a-z][a-z0-9-]*:[a-z][a-z0-9-]*/g;
 /** Files that carry the prompts injected into a task session. */
 const PROMPT_FILES = [
   "src/web/api.ts",
+  "src/core/pipeline/stage-prompts.ts",
   "src/core/pipeline/stage-runners.ts",
   "src/core/automation/task-session.ts",
   "src/core/layers/quality/review.ts",
@@ -63,17 +65,17 @@ describe("stage prompts", () => {
   // loom-iba3 — Loom always works in someone else's repository, so the
   // implementation stage has to name the discipline for exactly that.
   it("the implementation stage names surgical-change and implement", () => {
-    const api = readFileSync(join(ROOT, "src/web/api.ts"), "utf8");
-    expect(api).toContain("`surgical-change`");
-    expect(api).toContain("`implement`");
+    expect(IMPL_PROMPT).toContain("`surgical-change`");
+    expect(IMPL_PROMPT).toContain("`implement`");
   });
 
   // loom-n8m3 — R&D produces the plan the implementation stage executes, so it
   // needs the slicing method, not just the document shape.
   it("the R&D stage names to-tickets alongside writing-plans", () => {
-    const api = readFileSync(join(ROOT, "src/web/api.ts"), "utf8");
-    expect(api).toContain("`to-tickets`");
-    expect(api).toContain("`writing-plans`");
+    expect(RD_PROMPT).toContain("`to-tickets`");
+    expect(RD_PROMPT).toContain("`writing-plans`");
+    // …and the slicing method belongs to planning, not to implementation.
+    expect(IMPL_PROMPT).not.toContain("`to-tickets`");
   });
 
   it("name no plugin command — only skills Loom ships", () => {
