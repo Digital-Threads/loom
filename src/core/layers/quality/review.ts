@@ -31,6 +31,19 @@ export function reviewPrompt(passKey: string, target: string): string {
   ].join("\n");
 }
 
+// A security review is a whole extra agent turn, so it runs only when the change
+// can actually carry a security bug. Deliberately generous: a false positive
+// costs one pass, a false negative ships the hole. Matches the diff text, which
+// carries both the changed paths (+++ b/…) and the changed lines.
+const SECURITY_SIGNALS =
+  /\b(auth|authoriz|authentic|login|logout|session|cookie|token|jwt|secret|credential|password|passwd|api[_-]?key|permission|role|acl|admin|price|pricing|payment|billing|charge|refund|invoice|quota|limit|crypto|encrypt|decrypt|hash|sanitiz|escape|csrf|cors|xss|sql|query|exec|eval|spawn|child_process|upload|redirect)\b/i;
+
+/** Whether this diff touches a surface where a security bug can live — auth,
+ *  secrets, money, permissions, or raw query/exec/input handling. */
+export function securityRelevant(diff: string): boolean {
+  return SECURITY_SIGNALS.test(diff);
+}
+
 /** Parse a review agent's JSON output into Findings (defensive; bad → []). */
 export function parseFindings(passKey: string, text: string): Finding[] {
   const m = text.match(/\[[\s\S]*\]/);

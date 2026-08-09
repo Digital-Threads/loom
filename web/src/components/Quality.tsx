@@ -14,8 +14,9 @@ const QA_OPTIONS = [
 ];
 const REVIEWERS = [
   { key: "self", label: "quality.reviewer.self.label", desc: "quality.reviewer.self.desc" },
-  { key: "ralph", label: "Ralph-loop", desc: "quality.reviewer.ralph.desc" },
+  { key: "persona", label: "Persona panel", desc: "quality.reviewer.persona.desc" },
   { key: "adversarial", label: "Adversarial", desc: "quality.reviewer.adversarial.desc" },
+  { key: "security", label: "Security", desc: "quality.reviewer.security.desc" },
 ];
 
 export function Quality({ client }: { client: LoomClient }) {

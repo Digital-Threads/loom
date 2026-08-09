@@ -103,12 +103,13 @@ import { isValidSkillName } from "../core/skills/skills.js";
 import { reviewAction, reviewHolds, type ReviewAction } from "../core/quality/review-runner.js";
 import { runQa, type QaCheck } from "../core/quality/qa-runner.js";
 import { resolveQaMode } from "../core/quality/qa-mode.js";
-import { reviewPrompt, parseFindings, aggregateFindings, type ReviewPass, type Finding, type ReviewResult } from "../core/quality/review.js";
+import { reviewPrompt, parseFindings, aggregateFindings, securityRelevant, type ReviewPass, type Finding, type ReviewResult } from "../core/quality/review.js";
 import { computeLessons, lessonsPromptBlock, lessonToSkillDescription, type Lesson, type LessonFinding, type LessonCorrection } from "../core/learning/lessons.js";
 import { checkPrerequisites, type PrereqReport } from "../core/doctor/prereqs.js";
 import { isValidMarketplaceSource } from "../core/install/install.js";
 import { INSTALL_UNITS, runInstallPlan } from "../core/install/bootstrap.js";
-import { defaultDeps } from "../core/install/runner.js";
+import { defaultDeps, defaultRun } from "../core/install/runner.js";
+import { resolveProbeCmd } from "../core/install/recipe.js";
 import { installBundledSkills, type SkillsInstallResult } from "../core/install/bundled-skills.js";
 import { makeShellRunner } from "../core/install/shell-runner.js";
 import type { CmdRunner, InstallDeps } from "../core/install/types.js";
@@ -137,6 +138,9 @@ export interface ApiDeps {
   search?: (query: string) => RecallHit[];
   /** Agent for the dialog stages (default: aimux cheap one-shot). */
   stageAgent?: StageAgent;
+  /** Is this command on PATH (default: which/where)? Used to skip a review pass
+   *  whose skill needs an external CLI, instead of letting it pass emptily. */
+  hasCommand?: (cmd: string) => boolean;
   /** One-shot agent for AI skill generation (default: aimux headless). */
   skillAgent?: (prompt: string) => Promise<string>;
   /** Launcher for the per-task agent session (default: runtime's launcher).
@@ -397,7 +401,9 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
   // read the code + diff (token-pilot smart_diff) only.
   const REVIEW_NO_RUN =
     " IMPORTANT (token economy): do NOT run tests, the build, or the full test suite — review ONLY by reading the code and diff (token-pilot smart_diff/read_symbol). Running tests is the QA stage's job, not review's.";
-  const REVIEWERS: { key: string; label: string; instruction: string }[] = [
+  // `needs` names an external CLI the pass's skill drives; without it the pass is
+  // reported as skipped rather than run (loom-rk0c).
+  const REVIEWERS: { key: string; label: string; instruction: string; needs?: string }[] = [
     {
       key: "self",
       label: "Self review",
@@ -405,16 +411,23 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
         "Do your own review of the CURRENT code changes in this worktree following the `requesting-code-review` skill: review the diff, then run `/simplify` to flag overcomplication. Read the changed files and the diff. Look for real bugs and unnecessary complexity, not style." + REVIEW_NO_RUN,
     },
     {
-      key: "ralph",
-      label: "Ralph-loop",
+      key: "persona",
+      label: "Persona panel",
       instruction:
-        "Do an iterative deepening review of the current code changes with a MAXIMUM of 3 passes: each pass goes deeper than the last (first the obvious issues, then logic and edge cases, then subtle correctness and interactions). Return ALL issues found across all passes." + REVIEW_NO_RUN,
+        "Use the `named-persona-adversarial-review` skill on the current code changes: review them as several distinct senior engineers in turn, each with their own obsession, and return everything the panel found. Different lenses catch different bugs — that is the point of the pass, so do NOT collapse them into one generic review." + REVIEW_NO_RUN,
     },
     {
       key: "adversarial",
       label: "Adversarial",
+      needs: "codex",
       instruction:
         "Use the `adversarial-review` skill on the current code changes — try to break the solution (edge cases, invalid input, races, bypassing checks). Return the issues you find." + REVIEW_NO_RUN,
+    },
+    {
+      key: "security",
+      label: "Security",
+      instruction:
+        "Run `/security-review` on the current code changes and report what it finds: authentication and authorization holes, injection, secrets in code or logs, unsafe input handling, and money or quota logic that can be bypassed. Report only what this change introduces or leaves open." + REVIEW_NO_RUN,
     },
   ];
   const REVIEWER_KEYS = REVIEWERS.map((r) => r.key);
@@ -426,9 +439,22 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
     reviewersDone: string[];
   }
 
-  /** Run ONE reviewer in the task's session → its findings (tagged by its key). */
-  const runReviewer = (id: string, reviewer: (typeof REVIEWERS)[number]): Promise<Finding[]> =>
-    makeReviewPass(id, reviewer.instruction)(reviewer.key).run();
+  const hasCommand = deps.hasCommand ?? ((cmd: string) => defaultRun(resolveProbeCmd("which", process.platform), [cmd]).ok);
+
+  /** Run ONE reviewer in the task's session → its findings (tagged by its key).
+   *  A pass whose skill drives an external CLI we don't have returns a visible
+   *  `info` finding instead: "adversarial: clean" would be a lie when the pass
+   *  never ran, and an info finding doesn't fail the review on its own. */
+  const runReviewer = async (id: string, reviewer: (typeof REVIEWERS)[number]): Promise<Finding[]> => {
+    if (reviewer.needs && !hasCommand(reviewer.needs)) {
+      return [{
+        pass: reviewer.key,
+        severity: "info",
+        message: `${reviewer.label} review skipped — it drives the \`${reviewer.needs}\` CLI, which is not installed. Install it to get this pass.`,
+      }];
+    }
+    return makeReviewPass(id, reviewer.instruction)(reviewer.key).run();
+  };
 
   /** Merge a reviewer's findings into the accumulated review-result (replacing
    *  that reviewer's prior contribution so re-runs are idempotent), re-aggregate,
@@ -873,7 +899,10 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
     // Validate against the catalog and dedupe: persisted config can carry unknown
     // or repeated keys; duplicates would break React keys / reorder and re-run a
     // reviewer. Empty/all-invalid → the full default set.
-    const valid = [...new Set(stored.filter((k) => REVIEWER_KEYS.includes(k)))];
+    // "ralph" was this pass's key before the persona panel replaced it; map it so
+    // an existing config keeps its second reviewer instead of silently losing it.
+    const mapped = stored.map((k) => (k === "ralph" ? "persona" : k));
+    const valid = [...new Set(mapped.filter((k) => REVIEWER_KEYS.includes(k)))];
     return valid.length ? valid : REVIEWER_KEYS;
   };
   /** QA checks for a task: explicit override, else real tests/build in its repo. */
@@ -1197,6 +1226,21 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
     cleanup();
     return { report: `Impl-swarm: ${result.attempts.length} candidates, ${survivors} passed QA → elected sw${result.winner.slot}. ${result.rationale}` };
   };
+  /** The task's diff against its base branch — what the review passes judge.
+   *  Empty when the task has no git worktree. Shared by the diff endpoint and
+   *  the security-pass gate. */
+  const taskDiffText = async (id: string, path?: string): Promise<{ diff: string; base: string | null }> => {
+    const t = getTask(db, id);
+    const wt = taskCwd(id);
+    if (!t || !wt || !isGitRepo(wt)) return { diff: "", base: null };
+    const exists = async (ref: string) => (await realSh("git", ["rev-parse", "--verify", "--quiet", ref], wt)).code === 0;
+    let base: string | null = null;
+    for (const r of [t.branch, "master", "main"]) { if (r && (await exists(r))) { base = r; break; } }
+    const args = ["diff", ...(base ? [base] : []), ...(path ? ["--", path] : [])];
+    const out = (await realSh("git", args, wt)).stdout;
+    return { diff: out.length > 400_000 ? `${out.slice(0, 400_000)}\n… (diff truncated)` : out, base };
+  };
+
   const defaultRunners: RunnerRegistry = {
     analysis: async (_d, id) => { await runAnalysis(db, id, taskSpec(id), stageAgentFor(id, "analysis")); return { ok: true }; },
     brainstorm: async (_d, id) => {
@@ -1327,7 +1371,12 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
       const autopilot = getTask(db, id)?.run_mode === "autopilot";
       if (autopilot) {
         let payload: ReviewPayload | undefined;
-        const activeKeys = reviewersForClass(resolvedReviewerKeys(), getSetting<string>(db, `analysis.class.${id}`, ""));
+        // The security pass is a whole extra agent turn, so autopilot pays for it
+        // only when the diff touches a surface a security bug can live on. In
+        // manual mode the user can always run it by hand.
+        const diffText = (await taskDiffText(id)).diff;
+        const enabled = resolvedReviewerKeys().filter((k) => k !== "security" || securityRelevant(diffText));
+        const activeKeys = reviewersForClass(enabled, getSetting<string>(db, `analysis.class.${id}`, ""));
         for (let i = 0; i < activeKeys.length; i++) {
           const reviewer = REVIEWERS.find((r) => r.key === activeKeys[i])!;
           const findings = await runReviewer(id, reviewer);
@@ -2683,16 +2732,9 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
     const t = getTask(db, id);
     if (!t) return c.json({ error: "not found" }, 404);
     const wt = taskCwd(id);
-    if (!wt || !isGitRepo(wt)) return c.json({ diff: "", base: null });
-    const exists = async (ref: string) => (await realSh("git", ["rev-parse", "--verify", "--quiet", ref], wt)).code === 0;
-    let base: string | null = null;
-    for (const r of [t.branch, "master", "main"]) { if (r && (await exists(r))) { base = r; break; } }
     const rel = c.req.query("path");
-    const safeRel = typeof rel === "string" && rel && safeResolveAny([wt, t.repo].filter((r): r is string => !!r), rel) ? rel : undefined;
-    const args = ["diff", ...(base ? [base] : []), ...(safeRel ? ["--", safeRel] : [])];
-    const out = (await realSh("git", args, wt)).stdout;
-    const diff = out.length > 400_000 ? `${out.slice(0, 400_000)}\n… (diff truncated)` : out;
-    return c.json({ diff, base });
+    const safeRel = typeof rel === "string" && rel && wt && safeResolveAny([wt, t.repo].filter((r): r is string => !!r), rel) ? rel : undefined;
+    return c.json(await taskDiffText(id, safeRel));
   });
   app.get("/api/tasks/:id/review", (c) => c.json(loadResult(c.req.param("id"), "review-result") ?? { result: null }));
   app.get("/api/tasks/:id/qa", (c) => c.json(loadResult(c.req.param("id"), "qa-result") ?? { result: null }));

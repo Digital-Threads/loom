@@ -617,7 +617,7 @@ describe("web api", () => {
     const app2 = createApi(db);
     // review resolves the host reviewer catalog (self/ralph/adversarial), not the
     // package's generic passes; qa still resolves via the package default.
-    expect(await (await app2.request("/api/flow-config/review")).json()).toEqual({ passes: ["self", "ralph", "adversarial"] });
+    expect(await (await app2.request("/api/flow-config/review")).json()).toEqual({ passes: ["self", "persona", "adversarial", "security"] });
     expect(await (await app2.request("/api/flow-config/qa")).json()).toEqual({ passes: ["tests", "build"] });
   });
 
@@ -627,7 +627,16 @@ describe("web api", () => {
     expect(await (await app2.request("/api/flow-config/review")).json()).toEqual({ passes: ["adversarial", "self"] });
     // disabling all reviewers falls back to the full default order (symmetric with QA)
     await app2.request("/api/flow-config/review", { method: "POST", body: JSON.stringify({ passes: [] }) });
-    expect(await (await app2.request("/api/flow-config/review")).json()).toEqual({ passes: ["self", "ralph", "adversarial"] });
+    expect(await (await app2.request("/api/flow-config/review")).json()).toEqual({ passes: ["self", "persona", "adversarial", "security"] });
+  });
+
+  // The pass that used to be a home-grown "iterative deepening" loop is now the
+  // named-persona panel. Configs saved under the old key keep working instead of
+  // silently dropping a reviewer (loom-rk0c).
+  it("flow-config review: a config saved as ralph resolves to the persona pass", async () => {
+    const app2 = createApi(db);
+    await app2.request("/api/flow-config/review", { method: "POST", body: JSON.stringify({ passes: ["self", "ralph"] }) });
+    expect(await (await app2.request("/api/flow-config/review")).json()).toEqual({ passes: ["self", "persona"] });
   });
 
   it("POST /review/run honors the persisted reviewer subset and order (L6)", async () => {
@@ -649,13 +658,29 @@ describe("web api", () => {
     expect(self.ran).toBe("self");
     expect(self.result.passed).toBe(true);
     expect(self.action).toBe("accept");
-    expect(self.next).toBe("ralph");
+    expect(self.next).toBe("persona");
     // Explicit adversarial reviewer finds a bug → accumulated → review fails.
     const adv = (await (await app2.request("/api/tasks/t1/review/run", { method: "POST", body: JSON.stringify({ reviewer: "adversarial" }) })).json()) as { result: { passed: boolean; findings: unknown[] }; action: string; reviewersDone: string[] };
     expect(adv.result.passed).toBe(false);
     expect(adv.action).toBe("return");
     expect(adv.result.findings.length).toBe(1);
     expect(adv.reviewersDone).toEqual(["self", "adversarial"]);
+  });
+
+  // The adversarial skill drives an external Codex CLI. Without it the pass would
+  // quietly do nothing and the review would read as "adversarial: clean" —
+  // strictly worse than saying it never ran (loom-rk0c).
+  it("adversarial says it was skipped when codex is missing, instead of passing", async () => {
+    let agentCalls = 0;
+    const app2 = createApi(db, {
+      stageAgent: async () => { agentCalls++; return "[]"; },
+      hasCommand: () => false,
+    });
+    const r = (await (await app2.request("/api/tasks/t1/review/run", {
+      method: "POST", body: JSON.stringify({ reviewer: "adversarial" }),
+    })).json()) as { result: { findings: { severity: string; message: string }[] } };
+    expect(agentCalls).toBe(0);
+    expect(r.result.findings.some((f) => /codex/i.test(f.message))).toBe(true);
   });
 
   it("POST /qa/run runs the injected checks (L6)", async () => {
@@ -1086,7 +1111,7 @@ describe("web api — fs browse + PR connector", () => {
       reviewPass: (key) => ({ key, run: async () => {
         ran.push(key);
         if (key === "adversarial") sweep = 1; // after the first full sweep, fixes land
-        return key === "ralph" && sweep === 0 ? [{ pass: key, severity: "warn" as const, message: "loop found Y" }] : [];
+        return key === "persona" && sweep === 0 ? [{ pass: key, severity: "warn" as const, message: "loop found Y" }] : [];
       } }),
     });
     await a.request("/api/tasks/rap/start", { method: "POST" });
@@ -1094,7 +1119,7 @@ describe("web api — fs browse + PR connector", () => {
     const { runId } = (await (await a.request("/api/tasks/rap/stages/review/run", { method: "POST", body: "{}" })).json()) as { runId: string };
     await rm.wait(runId);
     // all three reviewers, then a 4th "self" verify pass after the auto-fix
-    expect(ran).toEqual(["self", "ralph", "adversarial", "self"]);
+    expect(ran).toEqual(["self", "persona", "adversarial", "self"]);
     const rev = (await (await a.request("/api/tasks/rap/review")).json()) as { result: { findings: unknown[] }; reviewersDone: string[] };
     expect(rev.reviewersDone).toEqual(["self"]); // pipeline reset by the re-review
     expect(rev.result.findings.length).toBe(0); // re-review came back clean

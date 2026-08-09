@@ -285,7 +285,7 @@ export function createClient(base = "", f: Fetcher = fetch) {
       postJson<{ spec: Artifact }>(`${base}/api/tasks/${id}/spec/return`, { comment }, f).then((d) => d.spec),
     specAccept: (id: string) => postJson<{ spec: Artifact }>(`${base}/api/tasks/${id}/spec/accept`, {}, f).then((d) => d.spec),
     // L6 — quality
-    // Run the next reviewer in the pipeline (self → ralph → adversarial), or a
+    // Run the next reviewer in the pipeline (self → persona → adversarial → security), or a
     // specific one. `ran` is the reviewer that ran; `next` is the one still to
     // run (null when all three are done → fix all findings).
     reviewRun: (id: string, opts?: { reviewer?: string }) =>

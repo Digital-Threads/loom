@@ -3,9 +3,26 @@ import {
   runReviewPasses,
   dedupeFindings,
   reviewPrompt,
+  securityRelevant,
   type ReviewPass,
   type Finding,
 } from "../../../src/core/quality/review.js";
+
+describe("securityRelevant", () => {
+  // loom-rk0c — the security pass costs a whole agent turn, so it runs only when
+  // the change actually touches a surface where a security bug can live.
+  it("spots a change to auth, secrets, money or raw SQL", () => {
+    expect(securityRelevant("+++ b/src/auth/session.ts\n+  const token = req.cookies.session;")).toBe(true);
+    expect(securityRelevant("+++ b/src/billing.ts\n+  charge(user, priceInCents);")).toBe(true);
+    expect(securityRelevant('+++ b/src/db.ts\n+  db.query(`SELECT * FROM users WHERE id = ${id}`);')).toBe(true);
+  });
+
+  it("stays out of the way for a change that touches none of it", () => {
+    expect(securityRelevant("+++ b/README.md\n+A paragraph about the layout.")).toBe(false);
+    expect(securityRelevant("+++ b/src/format-date.ts\n+  return d.toISOString().slice(0, 10);")).toBe(false);
+    expect(securityRelevant("")).toBe(false);
+  });
+});
 
 describe("reviewPrompt", () => {
   // loom-05uc — code-review-format ships with Loom; the review prompt must name

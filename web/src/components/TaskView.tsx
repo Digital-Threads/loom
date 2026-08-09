@@ -29,8 +29,8 @@ const STAGE_DESC: Record<string, string> = {
 
 // The review stage runs three reviewers in order, accumulating findings; the
 // user approves & runs the next between them, then fixes all findings once.
-const REVIEWER_ORDER = ["self", "ralph", "adversarial"] as const;
-const REVIEWER_LABELS: Record<string, string> = { self: "taskView.reviewerSelf", ralph: "taskView.reviewerRalph", adversarial: "taskView.reviewerAdversarial" };
+const REVIEWER_ORDER = ["self", "persona", "adversarial", "security"] as const;
+const REVIEWER_LABELS: Record<string, string> = { self: "taskView.reviewerSelf", persona: "taskView.reviewerPersona", adversarial: "taskView.reviewerAdversarial", security: "taskView.reviewerSecurity" };
 
 function badgeClass(status: string): string {
   if (status === "active") return "badge-acc";
