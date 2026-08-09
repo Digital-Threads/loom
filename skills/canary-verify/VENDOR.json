@@ -1,0 +1,9 @@
+{
+  "skill": "canary-verify",
+  "source": "canary",
+  "sourceUrl": "https://github.com/wizenheimer/canary",
+  "version": "0.4.4",
+  "license": "MIT",
+  "author": "usecanary",
+  "adapted": "SKILL.md + references/REFERENCE.md only; the session-recording skills and the canary runtime are not bundled, so the plan half works standalone and the recording half is unavailable until Loom ships the runtime"
+}

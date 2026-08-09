@@ -35,28 +35,28 @@ async function plan(run: CmdRunner, fetchOk = true) {
 it("nothing present -> installs all units in order (no Rust toolchain)", async () => {
   const { run } = fake();
   const { summary } = await plan(run);
-  expect(summary.installed).toEqual(["claude", "token-pilot", "task-journal", "caveman", "qa-skills", "canary", "context-mode", "superpowers"]);
+  expect(summary.installed).toEqual(["claude", "token-pilot", "task-journal", "context-mode", "playwright"]);
   expect(summary.failed).toEqual([]);
 });
 
 it("already present: system tools skip; plugins refresh to latest (claude plugin update)", async () => {
   const { run, calls } = fake({
     tools: ["claude"],
-    plugins: ["token-pilot@token-pilot", "task-journal@task-journal", "caveman@caveman", "qa-skills@neonwatty-qa", "canary@canary-marketplace", "context-mode@context-mode", "superpowers@claude-plugins-official"],
+    plugins: ["token-pilot@token-pilot", "task-journal@task-journal", "context-mode@context-mode"],
   });
   const { summary } = await plan(run);
   expect(summary.skipped).toEqual(["claude"]); // toolchain not version-forced
-  expect(summary.installed).toEqual(["token-pilot", "task-journal", "caveman", "qa-skills", "canary", "context-mode", "superpowers"]);
+  expect(summary.installed).toEqual(["token-pilot", "task-journal", "context-mode", "playwright"]);
   expect(summary.failed).toEqual([]);
   // every present plugin was refreshed via `claude plugin update <ref>`
-  expect(calls.filter((c) => c[0] === "claude" && c[2] === "update").length).toBe(7);
+  expect(calls.filter((c) => c[0] === "claude" && c[2] === "update").length).toBe(3);
 });
 
 it("task-journal's prebuilt-binary download fails -> task-journal fails, other plugins still install", async () => {
   const { run } = fake();
   const { summary } = await plan(run, /* fetchOk */ false);
   expect(summary.failed).toEqual(["task-journal"]);
-  expect(summary.installed).toEqual(["claude", "token-pilot", "caveman", "qa-skills", "canary", "context-mode", "superpowers"]);
+  expect(summary.installed).toEqual(["claude", "token-pilot", "context-mode", "playwright"]);
 });
 
 it("emits a final done event with the summary", async () => {
@@ -69,8 +69,10 @@ it("emits a final done event with the summary", async () => {
 it("claude install fails -> token-pilot & task-journal skipped (needs claude), not hard-failed", async () => {
   const { run } = fake({ failNpm: true });
   const { events, summary } = await plan(run);
-  expect(summary.failed).toEqual(["claude"]);
-  expect(summary.skipped).toEqual(["token-pilot", "task-journal", "caveman", "qa-skills", "canary", "context-mode", "superpowers"]);
+  // playwright installs via npm too, so it fails outright rather than being
+  // skipped for a missing prerequisite.
+  expect(summary.failed).toEqual(["claude", "playwright"]);
+  expect(summary.skipped).toEqual(["token-pilot", "task-journal", "context-mode"]);
   const tp = events.find((e) => e.kind === "step" && e.id === "token-pilot" && e.state === "skipped");
   expect(tp && "message" in tp ? tp.message : "").toContain("needs claude");
 });

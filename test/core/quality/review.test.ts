@@ -2,9 +2,18 @@ import { describe, it, expect } from "vitest";
 import {
   runReviewPasses,
   dedupeFindings,
+  reviewPrompt,
   type ReviewPass,
   type Finding,
 } from "../../../src/core/quality/review.js";
+
+describe("reviewPrompt", () => {
+  // loom-05uc — code-review-format ships with Loom; the review prompt must name
+  // it, else every reviewer invents its own finding wording.
+  it("names the code-review-format skill", () => {
+    expect(reviewPrompt("self", "the diff")).toContain("code-review-format");
+  });
+});
 
 function pass(key: string, findings: Finding[]): ReviewPass {
   return { key, run: async () => findings };

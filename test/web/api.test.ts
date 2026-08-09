@@ -1028,6 +1028,53 @@ describe("web api — fs browse + PR connector", () => {
     expect(rev.result.passed).toBe(true); // re-review came back clean
   });
 
+  // loom-05uc — skills that ship with Loom must actually be named in the prompt
+  // that needs them; a bundled-but-never-invoked skill is dead weight.
+  it("the fix pass names receiving-code-review (loom-05uc)", async () => {
+    createTask(database, { id: "rfs", title: "RFS", run_mode: "manual" });
+    const rm = createRunManager();
+    let calls = 0;
+    const prompts: string[] = [];
+    const a = createApi(database, {
+      runManager: rm,
+      stageAgent: async (p: string) => { prompts.push(p); return "исправил\nИТОГ: ГОТОВО"; },
+      reviewPass: (key) => ({ key, run: async () => (calls++ === 0 ? [{ pass: key, severity: "bug" as const, message: "boom" }] : []) }),
+    });
+    await a.request("/api/tasks/rfs/start", { method: "POST" });
+    await a.request("/api/tasks/rfs/move", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ stageKey: "review" }) });
+    const r1 = (await (await a.request("/api/tasks/rfs/stages/review/run", { method: "POST", body: "{}" })).json()) as { runId: string };
+    await rm.wait(r1.runId);
+    const r2 = (await (await a.request("/api/tasks/rfs/review/fix", { method: "POST" })).json()) as { runId: string };
+    await rm.wait(r2.runId);
+    expect(prompts.some((p) => p.includes("receiving-code-review"))).toBe(true);
+    // The prompt asks the agent to say which findings it judged wrong — that
+    // account has to reach the transcript, else a rejected finding comes back on
+    // the re-review and reads as "the fix did nothing".
+    expect((await transcriptOf(a, "rfs")).some((t) => t.stage === "impl" && /исправил/.test(t.output))).toBe(true);
+  });
+
+  it("full QA names the bundled canary-verify skill, not a plugin command (loom-05uc)", async () => {
+    createTask(database, { id: "qas", title: "QAS", run_mode: "manual" });
+    setSetting(database, "qa.mode", "full");
+    const rm = createRunManager();
+    const prompts: string[] = [];
+    const a = createApi(database, {
+      runManager: rm,
+      qaChecks: () => [{ key: "tests", run: async () => ({ ok: true, output: "ok" }) }],
+      stageAgent: async (p: string) => { prompts.push(p); return "[]"; },
+    });
+    await a.request("/api/tasks/qas/start", { method: "POST" });
+    await a.request("/api/tasks/qas/move", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ stageKey: "qa" }) });
+    const { runId } = (await (await a.request("/api/tasks/qas/stages/qa/run", { method: "POST", body: "{}" })).json()) as { runId: string };
+    await rm.wait(runId);
+    // A stage prompt may only name skills Loom itself ships — a `/plugin:command`
+    // depends on the user having installed that plugin (loom-05uc).
+    expect(prompts.some((p) => p.includes("`canary-verify`"))).toBe(true);
+    // …and the skill that actually drives the browser for those flows.
+    expect(prompts.some((p) => p.includes("`playwright-runner`"))).toBe(true);
+    expect(prompts.some((p) => /\/(qa-skills|canary):/.test(p))).toBe(false);
+  });
+
   it("autopilot review runs all three reviewers, then auto-fixes and re-reviews", async () => {
     createTask(database, { id: "rap", title: "RAP", run_mode: "autopilot" });
     const rm = createRunManager();

@@ -612,7 +612,7 @@ Message format:
 
 > **Precondition gate (check first).** Before calling any Edit, Write, or other fix-applying tool: confirm that you have already sent a user-visible message in THIS round whose body contains the verbatim review text (short `⚠ <user_warning>` diagnostic messages do NOT count). If you have not — STOP. Go back to Step 5 and send the review message now. This is the same rule that protects the "user sees the review" contract; a literal reader may otherwise slip past it.
 
-**External feedback = suggestions to evaluate, not orders to follow.** Reviewer findings are inputs to your decision; applying them blindly causes real damage when the reviewer is technically wrong (e.g. a critical "bug" that is actually a feature request, or a security flag based on a misread of the threat model). Use `superpowers:receiving-code-review` when available; the key principles are inlined below as the always-available fallback.
+**External feedback = suggestions to evaluate, not orders to follow.** Reviewer findings are inputs to your decision; applying them blindly causes real damage when the reviewer is technically wrong (e.g. a critical "bug" that is actually a feature request, or a security flag based on a misread of the threat model). Use `receiving-code-review` when available; the key principles are inlined below as the always-available fallback.
 
 #### Step 6.1: Build the evaluation matrix
 
@@ -644,7 +644,7 @@ Use runner triage (`triage.finding_count`, `triage.max_severity`, `triage.needs_
 
 Tool-mechanic findings are the most dangerous to accept on reasoning alone — mental models of obscure tools are often wrong. If the reviewer cites an upstream issue or doc, **open it**; citations age, issues get reclassified, and the cited number may not describe what the reviewer thinks it does.
 
-**Receiving-feedback principles** (inlined from `superpowers:receiving-code-review` for portability):
+**Receiving-feedback principles** (inlined from `receiving-code-review` for portability):
 
 - Read every finding end-to-end before reacting.
 - Restate each finding's technical claim in your own words (mentally — don't pad the response with it).

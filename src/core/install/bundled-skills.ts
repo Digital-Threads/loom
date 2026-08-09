@@ -25,8 +25,14 @@ export const BUNDLED_SKILLS = [
   "test-driven-development", // failing test → minimal code → refactor
   "executing-plans", // work the plan step by step
   "subagent-driven-development", // fan work out to subagents when it fits
+  "using-git-worktrees", // referenced by the plan/execute skills above
+  "using-superpowers", // ditto — how the method-skills fit together
   // qa stage
   "verification-before-completion", // prove it works before calling done
+  "canary-verify", // read the diff → which user-facing flows are at risk
+  "adversarial-audit", // try to break limits/pricing/quotas on a web app
+  "playwright-runner", // walk those flows in a real browser
+  "use-profiles", // reuse a saved login so a flow behind auth is reachable
   // pr / done stage
   "finishing-a-development-branch", // wrap up + land the branch cleanly
   "pr-description-format", // the PR text Loom writes

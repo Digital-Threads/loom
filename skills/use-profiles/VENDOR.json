@@ -1,0 +1,8 @@
+{
+  "skill": "use-profiles",
+  "source": "qa-skills",
+  "sourceUrl": "https://github.com/neonwatty/qa-skills",
+  "version": "1.13.3",
+  "license": "MIT",
+  "author": "Jeremy Watt"
+}

@@ -1,0 +1,9 @@
+{
+  "skill": "adversarial-review",
+  "source": "adversarial-review",
+  "sourceUrl": "https://github.com/dementev-dev/adversarial-review",
+  "version": "unpinned",
+  "license": "Apache-2.0",
+  "author": "dementev-dev",
+  "adapted": "SKILL.md + references/runner.md only (docs/ and examples/ dropped to keep the package small); cross-references rewritten from superpowers:<skill> to the bare name so they resolve to the copies Loom ships"
+}

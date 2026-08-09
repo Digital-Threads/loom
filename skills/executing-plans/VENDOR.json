@@ -1,0 +1,9 @@
+{
+  "skill": "executing-plans",
+  "source": "superpowers",
+  "sourceUrl": "https://github.com/obra/superpowers",
+  "version": "6.0.3",
+  "license": "MIT",
+  "author": "Jesse Vincent",
+  "adapted": "cross-references rewritten from superpowers:<skill> to the bare name, so they resolve to the copy Loom ships rather than requiring the superpowers plugin"
+}
