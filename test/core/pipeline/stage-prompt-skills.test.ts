@@ -108,6 +108,14 @@ describe("stage prompts", () => {
     expect(IMPL_PROMPT).not.toContain("`focused-fix`"); // feature work doesn't carry it
   });
 
+  // loom-aprb — a browser failure the human can't see is a failure they can't
+  // act on. playwright-cli records traces and video itself, so the evidence
+  // costs nothing beyond asking for it.
+  it("full QA captures evidence when a browser flow fails", () => {
+    const api = readFileSync(join(ROOT, "src/web/api.ts"), "utf8");
+    expect(api).toMatch(/trace|video/);
+  });
+
   it("name no plugin command — only skills Loom ships", () => {
     for (const rel of PROMPT_FILES) {
       const hits = readFileSync(join(ROOT, rel), "utf8").match(PLUGIN_COMMAND) ?? [];
