@@ -22,6 +22,7 @@ export const BUNDLED_SKILLS = [
   // brainstorm → spec → rd
   "brainstorming", // brainstorm stage — turn the idea into a design
   "writing-plans", // spec + rd stages — design doc / task breakdown
+  "to-tickets", // rd stage — slice the plan into tracer bullets with blocking edges
   // impl stage
   "test-driven-development", // failing test → minimal code → refactor
   "executing-plans", // work the plan step by step

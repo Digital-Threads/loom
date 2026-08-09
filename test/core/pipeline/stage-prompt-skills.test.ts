@@ -68,6 +68,14 @@ describe("stage prompts", () => {
     expect(api).toContain("`implement`");
   });
 
+  // loom-n8m3 — R&D produces the plan the implementation stage executes, so it
+  // needs the slicing method, not just the document shape.
+  it("the R&D stage names to-tickets alongside writing-plans", () => {
+    const api = readFileSync(join(ROOT, "src/web/api.ts"), "utf8");
+    expect(api).toContain("`to-tickets`");
+    expect(api).toContain("`writing-plans`");
+  });
+
   it("name no plugin command — only skills Loom ships", () => {
     for (const rel of PROMPT_FILES) {
       const hits = readFileSync(join(ROOT, rel), "utf8").match(PLUGIN_COMMAND) ?? [];

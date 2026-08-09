@@ -1143,7 +1143,7 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
   // NO code) → stored for review. Implementation = execute the plan in the task
   // worktree → auto-commit so PR has content. Both honour the completeness-gate.
   const RD_PROMPT =
-    "R&D stage — planning. Follow the `writing-plans` skill. Break the task into self-sufficient subtasks (a plan/DAG): for each, describe exactly what gets implemented, which files it touches, and the done criterion. Do NOT write code yet. At the end state the status on the RESULT line.";
+    "R&D stage — planning. Follow the `writing-plans` skill for the shape of the plan and `to-tickets` for the slicing: break the task into self-sufficient subtasks that are tracer bullets — each cuts a narrow but COMPLETE path through every layer and is verifiable on its own, not a horizontal slice of one layer. Give each subtask what it delivers, the subtasks that block it, and the done criterion. A wide mechanical refactor is the exception: sequence it expand → migrate in batches → contract instead of forcing it into one slice. Do NOT write code yet. At the end state the status on the RESULT line.";
   const IMPL_PROMPT =
     "Implementation stage. Work by the `executing-plans` skill (step through the WHOLE plan — all subtasks/epics, not just the first), `implement` (agree the seams, then drive them red→green) and `test-driven-development` (failing test first → minimal code → refactor); when stuck, `systematic-debugging`. " +
     "This is someone else's repository: follow `surgical-change` — establish the baseline before editing so you can tell what YOU broke, then make the smallest change that does the job, in the surrounding style, touching nothing the task doesn't require. " +
