@@ -25,6 +25,8 @@ export const BUNDLED_SKILLS = [
   // impl stage
   "test-driven-development", // failing test → minimal code → refactor
   "executing-plans", // work the plan step by step
+  "implement", // agree the seams, then build across them
+  "surgical-change", // the task's repo belongs to someone else — change only what it needs
   "subagent-driven-development", // fan work out to subagents when it fits
   "using-git-worktrees", // referenced by the plan/execute skills above
   "using-superpowers", // ditto — how the method-skills fit together

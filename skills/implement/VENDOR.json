@@ -1,0 +1,9 @@
+{
+  "skill": "implement",
+  "source": "mattpocock-skills",
+  "sourceUrl": "https://github.com/mattpocock/mattpocock-skills",
+  "version": "1.2.0",
+  "license": "MIT",
+  "author": "Matt Pocock",
+  "adapted": "dropped the closing steps that told the agent to review its own work and commit — in Loom review is a separate gated stage and the host commits the worktree itself; dropped disable-model-invocation so a stage prompt naming this skill can actually load it; kept the method (agree the seams, TDD across them, typecheck and test as you go, full suite at the end)"
+}

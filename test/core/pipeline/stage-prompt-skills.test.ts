@@ -55,6 +55,14 @@ describe("stage prompts", () => {
     expect(unused, `bundled but never named in a prompt: ${unused.join(", ")}`).toEqual([]);
   });
 
+  // loom-iba3 — Loom always works in someone else's repository, so the
+  // implementation stage has to name the discipline for exactly that.
+  it("the implementation stage names surgical-change and implement", () => {
+    const api = readFileSync(join(ROOT, "src/web/api.ts"), "utf8");
+    expect(api).toContain("`surgical-change`");
+    expect(api).toContain("`implement`");
+  });
+
   it("name no plugin command — only skills Loom ships", () => {
     for (const rel of PROMPT_FILES) {
       const hits = readFileSync(join(ROOT, rel), "utf8").match(PLUGIN_COMMAND) ?? [];

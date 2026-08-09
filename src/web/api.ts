@@ -1145,7 +1145,9 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
   const RD_PROMPT =
     "R&D stage — planning. Follow the `writing-plans` skill. Break the task into self-sufficient subtasks (a plan/DAG): for each, describe exactly what gets implemented, which files it touches, and the done criterion. Do NOT write code yet. At the end state the status on the RESULT line.";
   const IMPL_PROMPT =
-    "Implementation stage. Work by the `executing-plans` skill (step through the WHOLE plan — all subtasks/epics, not just the first) and `test-driven-development` (failing test first → minimal code → refactor); when stuck, `systematic-debugging`. Make real changes to the code, delegating to subagents (`subagent-driven-development`) when useful. " +
+    "Implementation stage. Work by the `executing-plans` skill (step through the WHOLE plan — all subtasks/epics, not just the first), `implement` (agree the seams, then drive them red→green) and `test-driven-development` (failing test first → minimal code → refactor); when stuck, `systematic-debugging`. " +
+    "This is someone else's repository: follow `surgical-change` — establish the baseline before editing so you can tell what YOU broke, then make the smallest change that does the job, in the surrounding style, touching nothing the task doesn't require. " +
+    "Make real changes to the code, delegating to subagents (`subagent-driven-development`) when useful. " +
     "The bar for 'RESULT: DONE' is high and FACTUAL, never a claim: (1) the ENTIRE plan is implemented; (2) every behaviour change is covered by a test you ACTUALLY RAN and watched go red→green — an untested change is NOT done; (3) you RAN the repo's test suite AND its build/typecheck and they PASS — name the exact commands you ran; (4) every acceptance criterion in the spec is met (re-read it). " +
     "If you cannot run the tests/build, or anything is unfinished or unverified, end with 'RESULT: NOT DONE — <what's left or what you could not verify>'. Write 'RESULT: DONE' ONLY on a green test+build run you performed yourself — never on the strength of 'it should work'.";
   const IMPL_CONTINUE_PROMPT =
