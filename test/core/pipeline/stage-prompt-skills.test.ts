@@ -49,9 +49,14 @@ describe("stage prompts", () => {
   });
 
   it("names every bundled skill in some prompt — a skill nobody calls is dead weight", () => {
-    const prompts = PROMPT_FILES.map((f) => readFileSync(join(ROOT, f), "utf8")).join("\n");
+    // Drop backslashes first: inside a TS template literal a backtick is escaped,
+    // so the source carries \`receiving-code-review\`.
+    const prompts = PROMPT_FILES.map((f) => readFileSync(join(ROOT, f), "utf8")).join("\n").replace(/\\/g, "");
     const exempt = [...REFERENCED_BY_OTHER_SKILLS, ...PENDING];
-    const unused = BUNDLED_SKILLS.filter((s) => !exempt.includes(s) && !prompts.includes(s));
+    // Match the backticked form a prompt uses to name a skill. A bare substring
+    // check passes for free on any common-word name — `implement` is inside
+    // "implemented" — so the guard would be vacuous exactly where it matters.
+    const unused = BUNDLED_SKILLS.filter((s) => !exempt.includes(s) && !prompts.includes(`\`${s}\``));
     expect(unused, `bundled but never named in a prompt: ${unused.join(", ")}`).toEqual([]);
   });
 
