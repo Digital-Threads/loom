@@ -89,6 +89,23 @@ export const INSTALL_UNITS: InstallUnit[] = [
     update: pluginUpdate("context-mode@context-mode"),
     requires: ["claude"],
   },
+  // The one thing browser QA needs that cannot be an npm file in this package:
+  // a browser. The skills that drive it (playwright-runner, use-profiles) ship
+  // in skills/; this unit brings the CLI and one browser binary. Chromium only —
+  // the QA stage exercises the app's flows, it does not certify cross-browser
+  // support, and the other two engines would triple the download. Fetching the
+  // browser is optional: a machine with no network still gets a working Loom,
+  // and the QA stage says so instead of pretending it ran a browser check.
+  {
+    id: "playwright",
+    title: "Playwright (browser QA)",
+    why: "Drives a real browser so the QA stage can walk a web app's flows.",
+    detect: { probe: { cmd: "which", args: ["playwright-cli"] } },
+    steps: [
+      { cmd: "npm", args: ["install", "-g", "@playwright/cli@latest"] },
+      { cmd: "playwright-cli", args: ["install", "chromium"], optional: true },
+    ],
+  },
 ];
 
 // One progress event emitted as the plan runs. The SSE route forwards these to

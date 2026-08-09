@@ -1070,6 +1070,8 @@ describe("web api — fs browse + PR connector", () => {
     // A stage prompt may only name skills Loom itself ships — a `/plugin:command`
     // depends on the user having installed that plugin (loom-05uc).
     expect(prompts.some((p) => p.includes("`canary-verify`"))).toBe(true);
+    // …and the skill that actually drives the browser for those flows.
+    expect(prompts.some((p) => p.includes("`playwright-runner`"))).toBe(true);
     expect(prompts.some((p) => /\/(qa-skills|canary):/.test(p))).toBe(false);
   });
 
