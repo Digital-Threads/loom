@@ -13,6 +13,7 @@ import {
   summarizeBrainstorm,
   runAutoBrainstorm,
   BRAINSTORM_MAX_ROUNDS,
+  BRAINSTORM_READY,
   draftSpec,
   reviseSpec,
   acceptSpec,
@@ -93,6 +94,17 @@ describe("L12.2 brainstorm depth (loom-r7y5)", () => {
     for (const p of [brainstormPrompt(""), brainstormPrompt("", { deep: true })]) {
       expect(p).toContain("ONE question at a time");
     }
+  });
+
+  // Grilling is a dialog with a person: it hands every decision to the human and
+  // stops only when none are left. In autopilot there is no human and the loop is
+  // capped, so it would burn the cap drilling one branch and summarise a
+  // truncated interview — worse than the short mode it replaced.
+  it("never grills on the autopilot path, even when the task is ultracode", async () => {
+    setSetting(db, "ultracode.t1", true);
+    const seen: string[] = [];
+    await runAutoBrainstorm(db, "t1", async (p) => { seen.push(p); return `${BRAINSTORM_READY} — clear`; }, { spec: "s", analysis: "a" });
+    expect(seen.some((p) => p.includes("`grilling`"))).toBe(false);
   });
 
   it("passes the task's depth through to the prompt", async () => {

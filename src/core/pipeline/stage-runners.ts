@@ -115,6 +115,7 @@ export async function brainstormTurn(
   taskId: string,
   agent: StageAgent,
   userMessage?: string,
+  opts: { deep?: boolean } = {},
 ): Promise<string> {
   if (userMessage) {
     appendChatMessage(db, { id: id("msg"), taskId, stage: "brainstorm", role: "user", content: userMessage });
@@ -122,7 +123,7 @@ export async function brainstormTurn(
   const history = getChatMessages(db, taskId, "brainstorm")
     .map((m) => `${m.role}: ${m.content}`)
     .join("\n");
-  const deep = getSetting<boolean>(db, `ultracode.${taskId}`, false);
+  const deep = opts.deep ?? getSetting<boolean>(db, `ultracode.${taskId}`, false);
   const question = (await agent(brainstormPrompt(history, { deep }))).trim();
   appendChatMessage(db, { id: id("msg"), taskId, stage: "brainstorm", role: "agent", content: question });
   return question;
@@ -147,7 +148,7 @@ export function brainstormPrompt(history: string, opts: { deep?: boolean } = {})
           "This task asked for the DEEP pass: follow the `grilling` skill — interview relentlessly,",
           "walk down every branch of the decision tree and resolve the dependencies between",
           "decisions one by one, and give your recommended answer with each question.",
-          "Look facts up yourself (read the code, run a command); only DECISIONS go to the human.",
+          "Look facts up yourself by reading the code; only DECISIONS go to the human.",
           "Do not settle for the first coherent story — stop only when there is nothing left to decide.",
         ]
       : ["Keep the dialog short: stop as soon as the goal, scope and constraints are clear."]),
@@ -241,7 +242,11 @@ export async function runAutoBrainstorm(
   ctx: { spec: string; analysis: string },
 ): Promise<AutoBrainstormResult> {
   for (let round = 0; round < BRAINSTORM_MAX_ROUNDS; round++) {
-    const question = await brainstormTurn(db, taskId, agent);
+    // Never the deep pass here: grilling hands every decision to a human and
+    // stops only when none are left. There is no human on this path and the loop
+    // is capped, so it would spend the cap drilling one branch and summarise a
+    // truncated interview.
+    const question = await brainstormTurn(db, taskId, agent, undefined, { deep: false });
     if (question.startsWith(BRAINSTORM_READY)) break; // enough context to write the spec
     const answer = (await agent(autoAnswerPrompt(ctx.spec, ctx.analysis, question))).trim();
     const note = blockerNote(answer);
