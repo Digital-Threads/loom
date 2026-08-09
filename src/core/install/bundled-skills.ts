@@ -17,13 +17,18 @@ export const BUNDLED_SKILLS = [
   "requesting-code-review", // drive a rigorous review pass
   "receiving-code-review", // work the fix loop on returned findings
   "adversarial-review", // break the change before it ships
+  "named-persona-adversarial-review", // the persona panel — several senior lenses in turn
   "code-review-format", // consistent finding format
   // brainstorm → spec → rd
   "brainstorming", // brainstorm stage — turn the idea into a design
+  "grilling", // …and its deep pass: interview until nothing is left to decide
   "writing-plans", // spec + rd stages — design doc / task breakdown
+  "to-tickets", // rd stage — slice the plan into tracer bullets with blocking edges
   // impl stage
   "test-driven-development", // failing test → minimal code → refactor
   "executing-plans", // work the plan step by step
+  "implement", // agree the seams, then build across them
+  "surgical-change", // the task's repo belongs to someone else — change only what it needs
   "subagent-driven-development", // fan work out to subagents when it fits
   "using-git-worktrees", // referenced by the plan/execute skills above
   "using-superpowers", // ditto — how the method-skills fit together
@@ -36,6 +41,8 @@ export const BUNDLED_SKILLS = [
   "pr-description-format", // the PR text Loom writes
   // cross-cutting
   "systematic-debugging", // any stage that hits a bug
+  "focused-fix", // …and a bug task where the whole module needs repairing
+  "api-design-reviewer", // review pass for a change that moves a public contract
   "natural-language-response", // human-readable output (matches the session rules)
 ];
 

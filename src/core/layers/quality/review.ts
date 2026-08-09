@@ -31,6 +31,53 @@ export function reviewPrompt(passKey: string, target: string): string {
   ].join("\n");
 }
 
+// A security review is a whole extra agent turn, so it runs only when the change
+// can actually carry a security bug. Deliberately generous: a false positive
+// costs one pass, a false negative ships the hole. Matches the diff text, which
+// carries both the changed paths (+++ b/…) and the changed lines.
+const SECURITY_SIGNALS =
+  /\b(auth|authoriz|authentic|login|logout|session|cookie|token|jwt|secret|credential|password|passwd|api[_-]?key|permission|role|acl|admin|price|pricing|payment|billing|charge|refund|invoice|quota|limit|crypto|encrypt|decrypt|hash|sanitiz|escape|csrf|cors|xss|sql|query|exec|eval|spawn|child_process|upload|redirect)\b/i;
+
+/** Whether this diff touches a surface where a security bug can live — auth,
+ *  secrets, money, permissions, or raw query/exec/input handling. */
+export function securityRelevant(diff: string): boolean {
+  return SECURITY_SIGNALS.test(diff);
+}
+
+// A contract someone outside this codebase depends on: a route, a schema, a
+// published type. Same trade as the security gate — one wasted pass costs a
+// turn, a missed one ships a break to whoever is calling.
+// It reads CHANGED lines only: the breaks that matter are rarely a new `export`
+// line — far more often a field renamed inside a type that was already exported,
+// an export deleted, a signature that gained a parameter, a status code moved.
+const CHANGED_LINE = /^[+-](?![+-])(.*)$/gm;
+const CODE_COMMENT = /^\s*(\/\/|\/\*|\*|#)/;
+const CONTRACT_ON_LINE = new RegExp(
+  [
+    String.raw`\.(get|post|put|patch|delete|all)\s*\(\s*["'\`]\/`, // app.get("/orders", …)
+    String.raw`@(Get|Post|Put|Patch|Delete|Controller|Route|ApiOperation|ApiResponse)\b`, // decorators, case-sensitive: @apiNote is prose
+    String.raw`\bexport\s+(default\s+)?(interface|type|enum|class|function|abstract|const\s+\w+\s*[:=])`,
+    String.raw`\bres(ponse)?\s*\.\s*status\s*\(|\bstatus(Code)?\s*[:=]\s*\d{3}\b`, // a moved status code
+    String.raw`^\s*(type|input|interface|enum|message|service)\s+\w+\s*[{(]`, // graphql / protobuf declarations
+  ].join("|"),
+);
+/** A schema file is a contract in its entirety — any change to it counts. */
+const SCHEMA_FILE = /^\+\+\+ .*(\.(proto|graphql|gql)\b|\b(openapi|swagger)[\w.-]*\.(ya?ml|json)\b)/m;
+/** git names the enclosing declaration on the hunk header, which is how a change
+ *  INSIDE an already-exported contract announces itself. */
+const HUNK_IN_CONTRACT = /^@@.*@@.*\bexport\s+(default\s+)?(interface|type|enum|class|function)\b/m;
+
+/** Whether this diff changes a contract callers depend on — an HTTP route, a
+ *  schema file, or something already exported. */
+export function apiSurfaceRelevant(diff: string): boolean {
+  if (!diff) return false;
+  if (SCHEMA_FILE.test(diff) || HUNK_IN_CONTRACT.test(diff)) return true;
+  for (const [, line] of diff.matchAll(CHANGED_LINE)) {
+    if (!CODE_COMMENT.test(line) && CONTRACT_ON_LINE.test(line)) return true;
+  }
+  return false;
+}
+
 /** Parse a review agent's JSON output into Findings (defensive; bad → []). */
 export function parseFindings(passKey: string, text: string): Finding[] {
   const m = text.match(/\[[\s\S]*\]/);

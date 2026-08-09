@@ -1,0 +1,9 @@
+{
+  "skill": "api-design-reviewer",
+  "source": "engineering-advanced-skills",
+  "sourceUrl": "https://github.com/alirezarezvani/claude-skills",
+  "version": "2.9.0",
+  "license": "MIT",
+  "author": "Reza Rezvani",
+  "adapted": "kept the review knowledge (REST design principles, versioning, pagination, error and breaking-change criteria) and both references; dropped the three Python scripts and the workflow built on them — they lint an openapi.json, and a Loom task's repo is arbitrary: no OpenAPI document and no guaranteed python3, so the pass judges the diff instead. Also dropped the pre-commit example that shelled out to those scripts."
+}

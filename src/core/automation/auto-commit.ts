@@ -27,7 +27,7 @@ const defaultGit: GitSh = (args, cwd) => {
 // pollute the PR, and uncommitted they make `worktreeHasChanges` true, so an
 // implementation re-run that changed nothing would slip past the empty-diff
 // guard.
-const ARTIFACT_PATTERNS = [".claude/", ".token-pilot/", ".token-pilot-fingerprint.json", ".playwright/", ".qa-learnings/"];
+const ARTIFACT_PATTERNS = [".claude/", ".token-pilot/", ".token-pilot-fingerprint.json", ".playwright/", ".qa-learnings/", ".loom/"];
 
 function excludeArtifacts(cwd: string, git: GitSh): void {
   const rel = git(["rev-parse", "--git-path", "info/exclude"], cwd).stdout.trim();

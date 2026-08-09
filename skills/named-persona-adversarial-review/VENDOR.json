@@ -1,0 +1,8 @@
+{
+  "skill": "named-persona-adversarial-review",
+  "source": "engineering-skills",
+  "sourceUrl": "https://github.com/alirezarezvani/claude-skills",
+  "version": "2.9.0",
+  "license": "MIT",
+  "author": "Reza Rezvani"
+}

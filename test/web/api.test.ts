@@ -617,7 +617,7 @@ describe("web api", () => {
     const app2 = createApi(db);
     // review resolves the host reviewer catalog (self/ralph/adversarial), not the
     // package's generic passes; qa still resolves via the package default.
-    expect(await (await app2.request("/api/flow-config/review")).json()).toEqual({ passes: ["self", "ralph", "adversarial"] });
+    expect(await (await app2.request("/api/flow-config/review")).json()).toEqual({ passes: ["self", "persona", "adversarial", "api", "security"] });
     expect(await (await app2.request("/api/flow-config/qa")).json()).toEqual({ passes: ["tests", "build"] });
   });
 
@@ -627,7 +627,16 @@ describe("web api", () => {
     expect(await (await app2.request("/api/flow-config/review")).json()).toEqual({ passes: ["adversarial", "self"] });
     // disabling all reviewers falls back to the full default order (symmetric with QA)
     await app2.request("/api/flow-config/review", { method: "POST", body: JSON.stringify({ passes: [] }) });
-    expect(await (await app2.request("/api/flow-config/review")).json()).toEqual({ passes: ["self", "ralph", "adversarial"] });
+    expect(await (await app2.request("/api/flow-config/review")).json()).toEqual({ passes: ["self", "persona", "adversarial", "api", "security"] });
+  });
+
+  // The pass that used to be a home-grown "iterative deepening" loop is now the
+  // named-persona panel. Configs saved under the old key keep working instead of
+  // silently dropping a reviewer (loom-rk0c).
+  it("flow-config review: a config saved as ralph resolves to the persona pass", async () => {
+    const app2 = createApi(db);
+    await app2.request("/api/flow-config/review", { method: "POST", body: JSON.stringify({ passes: ["self", "ralph"] }) });
+    expect(await (await app2.request("/api/flow-config/review")).json()).toEqual({ passes: ["self", "persona"] });
   });
 
   it("POST /review/run honors the persisted reviewer subset and order (L6)", async () => {
@@ -649,13 +658,29 @@ describe("web api", () => {
     expect(self.ran).toBe("self");
     expect(self.result.passed).toBe(true);
     expect(self.action).toBe("accept");
-    expect(self.next).toBe("ralph");
+    expect(self.next).toBe("persona");
     // Explicit adversarial reviewer finds a bug → accumulated → review fails.
     const adv = (await (await app2.request("/api/tasks/t1/review/run", { method: "POST", body: JSON.stringify({ reviewer: "adversarial" }) })).json()) as { result: { passed: boolean; findings: unknown[] }; action: string; reviewersDone: string[] };
     expect(adv.result.passed).toBe(false);
     expect(adv.action).toBe("return");
     expect(adv.result.findings.length).toBe(1);
     expect(adv.reviewersDone).toEqual(["self", "adversarial"]);
+  });
+
+  // The adversarial skill drives an external Codex CLI. Without it the pass would
+  // quietly do nothing and the review would read as "adversarial: clean" —
+  // strictly worse than saying it never ran (loom-rk0c).
+  it("adversarial says it was skipped when codex is missing, instead of passing", async () => {
+    let agentCalls = 0;
+    const app2 = createApi(db, {
+      stageAgent: async () => { agentCalls++; return "[]"; },
+      hasCommand: () => false,
+    });
+    const r = (await (await app2.request("/api/tasks/t1/review/run", {
+      method: "POST", body: JSON.stringify({ reviewer: "adversarial" }),
+    })).json()) as { result: { findings: { severity: string; message: string }[] } };
+    expect(agentCalls).toBe(0);
+    expect(r.result.findings.some((f) => /codex/i.test(f.message))).toBe(true);
   });
 
   it("POST /qa/run runs the injected checks (L6)", async () => {
@@ -1053,6 +1078,41 @@ describe("web api — fs browse + PR connector", () => {
     expect((await transcriptOf(a, "rfs")).some((t) => t.stage === "impl" && /исправил/.test(t.output))).toBe(true);
   });
 
+  // Every other pass can be switched off in the Quality view. With only the
+  // security pass left and a diff that doesn't warrant it, the reviewer list
+  // filtered down to nothing and the stage died on an undefined result.
+  it("autopilot review survives a reviewer set that filters down to empty (loom-rk0c)", async () => {
+    createTask(database, { id: "rvempty", title: "RE", run_mode: "autopilot" });
+    const rm = createRunManager();
+    const a = createApi(database, { runManager: rm, reviewPass: (key) => ({ key, run: async () => [] }) });
+    await a.request("/api/flow-config/review", { method: "POST", body: JSON.stringify({ passes: ["security"] }) });
+    await a.request("/api/tasks/rvempty/start", { method: "POST" });
+    await a.request("/api/tasks/rvempty/move", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ stageKey: "review" }) });
+    const { runId } = (await (await a.request("/api/tasks/rvempty/stages/review/run", { method: "POST", body: "{}" })).json()) as { runId: string };
+    await rm.wait(runId);
+    const rev = (await (await a.request("/api/tasks/rvempty/review")).json()) as { result: { passed: boolean } | null };
+    expect(rev.result).not.toBeNull();
+  });
+
+  // A pass that reports "skipped — codex isn't installed" must not be handed to
+  // the impl agent as something to fix: on a machine without codex that would
+  // buy a fix turn plus a re-review on every single task.
+  it("autopilot doesn't pay for a fix pass over info-only findings (loom-rk0c)", async () => {
+    createTask(database, { id: "rvinfo", title: "RI", run_mode: "autopilot" });
+    const rm = createRunManager();
+    let fixCalls = 0;
+    const a = createApi(database, {
+      runManager: rm,
+      stageAgent: async () => { fixCalls++; return "ok\nRESULT: DONE"; },
+      reviewPass: (key) => ({ key, run: async () => [{ pass: key, severity: "info" as const, message: "skipped — codex CLI not installed" }] }),
+    });
+    await a.request("/api/tasks/rvinfo/start", { method: "POST" });
+    await a.request("/api/tasks/rvinfo/move", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ stageKey: "review" }) });
+    const { runId } = (await (await a.request("/api/tasks/rvinfo/stages/review/run", { method: "POST", body: "{}" })).json()) as { runId: string };
+    await rm.wait(runId);
+    expect(fixCalls).toBe(0);
+  });
+
   it("full QA names the bundled canary-verify skill, not a plugin command (loom-05uc)", async () => {
     createTask(database, { id: "qas", title: "QAS", run_mode: "manual" });
     setSetting(database, "qa.mode", "full");
@@ -1086,7 +1146,7 @@ describe("web api — fs browse + PR connector", () => {
       reviewPass: (key) => ({ key, run: async () => {
         ran.push(key);
         if (key === "adversarial") sweep = 1; // after the first full sweep, fixes land
-        return key === "ralph" && sweep === 0 ? [{ pass: key, severity: "warn" as const, message: "loop found Y" }] : [];
+        return key === "persona" && sweep === 0 ? [{ pass: key, severity: "warn" as const, message: "loop found Y" }] : [];
       } }),
     });
     await a.request("/api/tasks/rap/start", { method: "POST" });
@@ -1094,7 +1154,8 @@ describe("web api — fs browse + PR connector", () => {
     const { runId } = (await (await a.request("/api/tasks/rap/stages/review/run", { method: "POST", body: "{}" })).json()) as { runId: string };
     await rm.wait(runId);
     // all three reviewers, then a 4th "self" verify pass after the auto-fix
-    expect(ran).toEqual(["self", "ralph", "adversarial", "self"]);
+    // No worktree here → no diff → the security gate fails closed and runs too.
+    expect(ran).toEqual(["self", "persona", "adversarial", "api", "security", "self"]);
     const rev = (await (await a.request("/api/tasks/rap/review")).json()) as { result: { findings: unknown[] }; reviewersDone: string[] };
     expect(rev.reviewersDone).toEqual(["self"]); // pipeline reset by the re-review
     expect(rev.result.findings.length).toBe(0); // re-review came back clean
@@ -1159,7 +1220,10 @@ describe("web api — fs browse + PR connector", () => {
   it("autopilot parks at pr when no PR was opened, instead of marking done (loom-sd0k)", async () => {
     createTask(database, { id: "prk", title: "PRpark", route: ["pr", "done"], run_mode: "autopilot" });
     startTask(database, "prk");
-    const a = createApi(database); // no connector → description-only, pr.created=false
+    // no connector → description-only, pr.created=false. The PR body is written
+    // by the agent now, so the stage needs one injected or it would spawn a real
+    // session (loom-fpyn).
+    const a = createApi(database, { stageAgent: async () => "# PRpark\n\nWhat changed and why." });
     const res = (await (await a.request("/api/tasks/prk/run-stage", { method: "POST", body: "{}" })).json()) as { stoppedAt: string | null };
     expect(res.stoppedAt).toBe("pr"); // parked for the human to open the (irreversible) PR
     expect(getTask(database, "prk")?.status).not.toBe("done");
@@ -1640,7 +1704,9 @@ describe("web api — fs browse + PR connector", () => {
 
   it("PR result is persisted and re-readable via GET /pr", async () => {
     createTask(database, { id: "p4", title: "Persisted PR", repo: "/repo", description: "do the thing" });
-    const a = createApi(database);
+    // The body is written by the agent now; with none injected the route would
+    // spawn a real session (loom-fpyn).
+    const a = createApi(database, { stageAgent: async () => "# Persisted PR\n\nWhat changed." });
     await a.request("/api/tasks/p4/pr/run", { method: "POST", body: "{}" });
     const got = (await (await a.request("/api/tasks/p4/pr")).json()) as { pr: { description: string; created: boolean; connector: boolean } | null };
     expect(got.pr).not.toBeNull();

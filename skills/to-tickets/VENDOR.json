@@ -1,0 +1,9 @@
+{
+  "skill": "to-tickets",
+  "source": "mattpocock-skills",
+  "sourceUrl": "https://github.com/mattpocock/mattpocock-skills",
+  "version": "1.2.0",
+  "license": "MIT",
+  "author": "Matt Pocock",
+  "adapted": "kept the method (tracer-bullet vertical slices, blocking edges, expand-contract for wide refactors) and replaced the parts that assume a different setup: upstream publishes tickets to a configured tracker (GitHub/Linear or .scratch/ files) — in Loom the R&D stage returns the breakdown and the host stores and gates it, so writing files into the user's repo would be droppings; upstream quizzes the user and iterates before publishing — Loom has its own accept-the-plan gate and the stage runs unattended; upstream ends by working tickets one at a time with a cleared context between them, which is the opposite of Loom's one-task-one-session model; dropped disable-model-invocation so a stage prompt naming this skill can load it"
+}

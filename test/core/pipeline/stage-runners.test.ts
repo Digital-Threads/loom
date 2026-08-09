@@ -5,12 +5,15 @@ import { join } from "node:path";
 import { openStore, createTask, getTask, getStages } from "../../../src/core/store/db.js";
 import { completeStage } from "../../../src/core/pipeline/engine.js";
 import { latestArtifact, getChatMessages } from "../../../src/core/store/artifacts.js";
+import { setSetting } from "../../../src/core/store/settings.js";
 import {
   runAnalysis,
   brainstormTurn,
+  brainstormPrompt,
   summarizeBrainstorm,
   runAutoBrainstorm,
   BRAINSTORM_MAX_ROUNDS,
+  BRAINSTORM_READY,
   draftSpec,
   reviseSpec,
   acceptSpec,
@@ -75,6 +78,40 @@ describe("L12.2 brainstorm", () => {
     expect(summary.kind).toBe("brainstorm-summary");
     expect(summary.status).toBe("accepted");
     expect(latestArtifact(db, "t1", "brainstorm-summary")?.content).toBe("BRIEF");
+  });
+});
+
+describe("L12.2 brainstorm depth (loom-r7y5)", () => {
+  // A normal brainstorm stops as soon as goal, scope and constraints are clear.
+  // On a task the user marked expensive that's the wrong trade: an hour of
+  // questions is cheaper than building the wrong thing, so it grills instead.
+  it("grills only when the task asks for the deep pass", () => {
+    expect(brainstormPrompt("", { deep: true })).toContain("`grilling`");
+    expect(brainstormPrompt("")).not.toContain("`grilling`");
+  });
+
+  it("keeps one question at a time in both modes", () => {
+    for (const p of [brainstormPrompt(""), brainstormPrompt("", { deep: true })]) {
+      expect(p).toContain("ONE question at a time");
+    }
+  });
+
+  // Grilling is a dialog with a person: it hands every decision to the human and
+  // stops only when none are left. In autopilot there is no human and the loop is
+  // capped, so it would burn the cap drilling one branch and summarise a
+  // truncated interview — worse than the short mode it replaced.
+  it("never grills on the autopilot path, even when the task is ultracode", async () => {
+    setSetting(db, "ultracode.t1", true);
+    const seen: string[] = [];
+    await runAutoBrainstorm(db, "t1", async (p) => { seen.push(p); return `${BRAINSTORM_READY} — clear`; }, { spec: "s", analysis: "a" });
+    expect(seen.some((p) => p.includes("`grilling`"))).toBe(false);
+  });
+
+  it("passes the task's depth through to the prompt", async () => {
+    setSetting(db, "ultracode.t1", true);
+    const seen: string[] = [];
+    await brainstormTurn(db, "t1", async (p) => { seen.push(p); return "q?"; });
+    expect(seen[0]).toContain("`grilling`");
   });
 });
 

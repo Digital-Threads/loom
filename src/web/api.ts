@@ -103,12 +103,14 @@ import { isValidSkillName } from "../core/skills/skills.js";
 import { reviewAction, reviewHolds, type ReviewAction } from "../core/quality/review-runner.js";
 import { runQa, type QaCheck } from "../core/quality/qa-runner.js";
 import { resolveQaMode } from "../core/quality/qa-mode.js";
-import { reviewPrompt, parseFindings, aggregateFindings, type ReviewPass, type Finding, type ReviewResult } from "../core/quality/review.js";
+import { reviewPrompt, parseFindings, aggregateFindings, securityRelevant, apiSurfaceRelevant, type ReviewPass, type Finding, type ReviewResult } from "../core/quality/review.js";
 import { computeLessons, lessonsPromptBlock, lessonToSkillDescription, type Lesson, type LessonFinding, type LessonCorrection } from "../core/learning/lessons.js";
 import { checkPrerequisites, type PrereqReport } from "../core/doctor/prereqs.js";
 import { isValidMarketplaceSource } from "../core/install/install.js";
 import { INSTALL_UNITS, runInstallPlan } from "../core/install/bootstrap.js";
-import { defaultDeps } from "../core/install/runner.js";
+import { defaultDeps, defaultRun } from "../core/install/runner.js";
+import { resolveProbeCmd } from "../core/install/recipe.js";
+import { RD_PROMPT, IMPL_PROMPT, IMPL_BUG_PROMPT, IMPL_CONTINUE_PROMPT, PR_PROMPT } from "../core/pipeline/stage-prompts.js";
 import { installBundledSkills, type SkillsInstallResult } from "../core/install/bundled-skills.js";
 import { makeShellRunner } from "../core/install/shell-runner.js";
 import type { CmdRunner, InstallDeps } from "../core/install/types.js";
@@ -137,6 +139,9 @@ export interface ApiDeps {
   search?: (query: string) => RecallHit[];
   /** Agent for the dialog stages (default: aimux cheap one-shot). */
   stageAgent?: StageAgent;
+  /** Is this command on PATH (default: which/where)? Used to skip a review pass
+   *  whose skill needs an external CLI, instead of letting it pass emptily. */
+  hasCommand?: (cmd: string) => boolean;
   /** One-shot agent for AI skill generation (default: aimux headless). */
   skillAgent?: (prompt: string) => Promise<string>;
   /** Launcher for the per-task agent session (default: runtime's launcher).
@@ -276,7 +281,7 @@ function relocateSessionForProfile(profileName: string, sessionId: string): void
 }
 
 /** Scale review depth to the task's analysis class: a trivial "chore" gets a
- *  single reviewer — the full self→ralph→adversarial panel (each an opus pass
+ *  single reviewer — the full self→persona→adversarial panel (each an opus pass
  *  over the growing task session) is wasted cost on a one-line change. Features
  *  and bugs keep the whole enabled pipeline. Unknown/empty class → full set, so
  *  this only ever narrows when the analysis explicitly said "chore" (loom-ohky). */
@@ -397,7 +402,9 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
   // read the code + diff (token-pilot smart_diff) only.
   const REVIEW_NO_RUN =
     " IMPORTANT (token economy): do NOT run tests, the build, or the full test suite — review ONLY by reading the code and diff (token-pilot smart_diff/read_symbol). Running tests is the QA stage's job, not review's.";
-  const REVIEWERS: { key: string; label: string; instruction: string }[] = [
+  // `needs` names an external CLI the pass's skill drives; without it the pass is
+  // reported as skipped rather than run (loom-rk0c).
+  const REVIEWERS: { key: string; label: string; instruction: string; needs?: string }[] = [
     {
       key: "self",
       label: "Self review",
@@ -405,16 +412,29 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
         "Do your own review of the CURRENT code changes in this worktree following the `requesting-code-review` skill: review the diff, then run `/simplify` to flag overcomplication. Read the changed files and the diff. Look for real bugs and unnecessary complexity, not style." + REVIEW_NO_RUN,
     },
     {
-      key: "ralph",
-      label: "Ralph-loop",
+      key: "persona",
+      label: "Persona panel",
       instruction:
-        "Do an iterative deepening review of the current code changes with a MAXIMUM of 3 passes: each pass goes deeper than the last (first the obvious issues, then logic and edge cases, then subtle correctness and interactions). Return ALL issues found across all passes." + REVIEW_NO_RUN,
+        "Use the `named-persona-adversarial-review` skill on the current code changes: review them as several distinct senior engineers in turn, each with their own obsession, and return everything the panel found. Different lenses catch different bugs — that is the point of the pass, so do NOT collapse them into one generic review." + REVIEW_NO_RUN,
     },
     {
       key: "adversarial",
       label: "Adversarial",
+      needs: "codex",
       instruction:
         "Use the `adversarial-review` skill on the current code changes — try to break the solution (edge cases, invalid input, races, bypassing checks). Return the issues you find." + REVIEW_NO_RUN,
+    },
+    {
+      key: "api",
+      label: "API contract",
+      instruction:
+        "Use the `api-design-reviewer` skill on the current code changes, judging the diff: what does this change break for an existing caller — a removed or renamed field, a stricter requirement, a changed status code or error shape, a moved route? Then convention and design problems on the surface it touches. Nothing about the code behind the contract; other passes cover that." + REVIEW_NO_RUN,
+    },
+    {
+      key: "security",
+      label: "Security",
+      instruction:
+        "Run `/security-review` on the current code changes and report what it finds: authentication and authorization holes, injection, secrets in code or logs, unsafe input handling, and money or quota logic that can be bypassed. Report only what this change introduces or leaves open." + REVIEW_NO_RUN,
     },
   ];
   const REVIEWER_KEYS = REVIEWERS.map((r) => r.key);
@@ -426,9 +446,39 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
     reviewersDone: string[];
   }
 
-  /** Run ONE reviewer in the task's session → its findings (tagged by its key). */
-  const runReviewer = (id: string, reviewer: (typeof REVIEWERS)[number]): Promise<Finding[]> =>
-    makeReviewPass(id, reviewer.instruction)(reviewer.key).run();
+  // Probing PATH shells out, so remember the answer: a reviewer pass would
+  // otherwise re-probe on every run and block the server while it does.
+  const commandCache = new Map<string, boolean>();
+  const probeCommand = (cmd: string): boolean => defaultRun(resolveProbeCmd("which", process.platform), [cmd]).ok;
+  const hasCommand = (cmd: string): boolean => {
+    if (deps.hasCommand) return deps.hasCommand(cmd);
+    const cached = commandCache.get(cmd);
+    if (cached !== undefined) return cached;
+    const found = probeCommand(cmd);
+    commandCache.set(cmd, found);
+    return found;
+  };
+
+  /** Findings worth handing to the fix pass. An `info` finding is a note — most
+   *  of all the "this pass was skipped, install X" one — and sending it to the
+   *  impl agent buys a fix turn plus a re-review over a message about a missing
+   *  binary. */
+  const actionableFindings = (findings: Finding[]): Finding[] => findings.filter((f) => f.severity !== "info");
+
+  /** Run ONE reviewer in the task's session → its findings (tagged by its key).
+   *  A pass whose skill drives an external CLI we don't have returns a visible
+   *  `info` finding instead: "adversarial: clean" would be a lie when the pass
+   *  never ran, and an info finding doesn't fail the review on its own. */
+  const runReviewer = async (id: string, reviewer: (typeof REVIEWERS)[number]): Promise<Finding[]> => {
+    if (reviewer.needs && !hasCommand(reviewer.needs)) {
+      return [{
+        pass: reviewer.key,
+        severity: "info",
+        message: `${reviewer.label} review skipped — it drives the \`${reviewer.needs}\` CLI, which is not installed. Install it to get this pass.`,
+      }];
+    }
+    return makeReviewPass(id, reviewer.instruction)(reviewer.key).run();
+  };
 
   /** Merge a reviewer's findings into the accumulated review-result (replacing
    *  that reviewer's prior contribution so re-runs are idempotent), re-aggregate,
@@ -865,7 +915,7 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
     return Array.isArray(v) && v.length ? { passes: v } : undefined;
   };
   /** Reviewers the user enabled (Quality view), in saved order. The host's
-   *  reviewer pipeline (self/ralph/adversarial) is its own catalog, distinct from
+   *  reviewer pipeline (self/persona/adversarial/security) is its own catalog, distinct from
    *  the package's generic review passes, so we resolve against REVIEWER_KEYS here
    *  rather than via resolveFlow. Persisted under flow.review. Empty/unset → all. */
   const resolvedReviewerKeys = (): string[] => {
@@ -873,7 +923,10 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
     // Validate against the catalog and dedupe: persisted config can carry unknown
     // or repeated keys; duplicates would break React keys / reorder and re-run a
     // reviewer. Empty/all-invalid → the full default set.
-    const valid = [...new Set(stored.filter((k) => REVIEWER_KEYS.includes(k)))];
+    // "ralph" was this pass's key before the persona panel replaced it; map it so
+    // an existing config keeps its second reviewer instead of silently losing it.
+    const mapped = stored.map((k) => (k === "ralph" ? "persona" : k));
+    const valid = [...new Set(mapped.filter((k) => REVIEWER_KEYS.includes(k)))];
     return valid.length ? valid : REVIEWER_KEYS;
   };
   /** QA checks for a task: explicit override, else real tests/build in its repo. */
@@ -893,7 +946,7 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
   // is a reachable web app (degrades cleanly otherwise — no hard plugin dep). JSON
   // findings out (same shape as review) so a `bug` finding fails QA.
   const QA_FULL_PROMPT =
-    'Run a thorough QA pass on the CURRENT change. Follow the `verification-before-completion` skill: prove it actually works — exercise the real behaviour, edge cases, and error paths; don\'t assume. The objective tests/build already ran separately, so go beyond them. If (and only if) this change touches a user-facing surface, use the `canary-verify` skill to turn the diff into a check-list — it names the flows at risk, so you test what this change can break instead of running a generic sweep; for a CLI, a library or pure backend work, skip it and derive the checks from the diff yourself. If (and only if) this is a web app with a reachable local URL, walk those flows in a real browser with `playwright-cli` (run `playwright-cli --help` for its commands — open/goto/click/fill/snapshot; `state-load <file>` restores a saved login if the repo has one), and when the change touches limits, pricing or quotas use the `adversarial-audit` skill to try to break them; if it is not a web app, there is no URL, or `playwright-cli` is missing or has no browser installed, skip the browser part and say so plainly rather than implying it ran. Return ONLY a JSON array of findings: [{ "severity": "bug|warn|info", "message": "...", "file": "..."? }]. Empty array if everything holds. No prose.';
+    'Run a thorough QA pass on the CURRENT change. Follow the `verification-before-completion` skill: prove it actually works — exercise the real behaviour, edge cases, and error paths; don\'t assume. The objective tests/build already ran separately, so go beyond them. If (and only if) this change touches a user-facing surface, use the `canary-verify` skill to turn the diff into a check-list — it names the flows at risk, so you test what this change can break instead of running a generic sweep; for a CLI, a library or pure backend work, skip it and derive the checks from the diff yourself. If (and only if) this is a web app with a reachable local URL, walk those flows in a real browser with `playwright-cli` (run `playwright-cli --help` for its commands — open/goto/click/fill/snapshot; `state-load .loom/qa-state.json` restores the login the user saved with `loom qa-login`, if that file exists — use it before walking a flow that sits behind auth), and when the change touches limits, pricing or quotas use the `adversarial-audit` skill to try to break them; if it is not a web app, there is no URL, or `playwright-cli` is missing or has no browser installed, skip the browser part and say so plainly rather than implying it ran. When a browser flow FAILS, capture the evidence before you move on — `tracing-start`/`tracing-stop` and `video-start`/`video-stop` around the failing steps — and name the files in the finding, so the human can see the failure instead of taking your word for it. Return ONLY a JSON array of findings: [{ "severity": "bug|warn|info", "message": "...", "file": "..."? }]. Empty array if everything holds. No prose.';
   // Persist a stage result so the panel can re-display it on revisit (history).
   const saveResult = (taskId: string, stage: string, kind: string, data: unknown) =>
     createArtifact(db, { id: `art_${randomUUID().slice(0, 8)}`, taskId, stage, kind, content: JSON.stringify(data), status: "accepted" });
@@ -1096,14 +1149,8 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
   // task's ONE session. R&D = planning (decompose into self-sufficient subtasks,
   // NO code) → stored for review. Implementation = execute the plan in the task
   // worktree → auto-commit so PR has content. Both honour the completeness-gate.
-  const RD_PROMPT =
-    "R&D stage — planning. Follow the `writing-plans` skill. Break the task into self-sufficient subtasks (a plan/DAG): for each, describe exactly what gets implemented, which files it touches, and the done criterion. Do NOT write code yet. At the end state the status on the RESULT line.";
-  const IMPL_PROMPT =
-    "Implementation stage. Work by the `executing-plans` skill (step through the WHOLE plan — all subtasks/epics, not just the first) and `test-driven-development` (failing test first → minimal code → refactor); when stuck, `systematic-debugging`. Make real changes to the code, delegating to subagents (`subagent-driven-development`) when useful. " +
-    "The bar for 'RESULT: DONE' is high and FACTUAL, never a claim: (1) the ENTIRE plan is implemented; (2) every behaviour change is covered by a test you ACTUALLY RAN and watched go red→green — an untested change is NOT done; (3) you RAN the repo's test suite AND its build/typecheck and they PASS — name the exact commands you ran; (4) every acceptance criterion in the spec is met (re-read it). " +
-    "If you cannot run the tests/build, or anything is unfinished or unverified, end with 'RESULT: NOT DONE — <what's left or what you could not verify>'. Write 'RESULT: DONE' ONLY on a green test+build run you performed yourself — never on the strength of 'it should work'.";
-  const IMPL_CONTINUE_PROMPT =
-    "Continue: take the NEXT unfinished plan items and carry them through — real code changes plus a test you run red→green. Before 'RESULT: DONE' you MUST have RUN the repo's tests AND build/typecheck and seen them pass (name the commands) with every spec acceptance criterion met; otherwise 'RESULT: NOT DONE — <what's left or unverified>'.";
+  // The stage instructions live in ../core/pipeline/stage-prompts.js (imported
+  // above) so a test can assert what a GIVEN stage tells the agent.
   const IMPL_MAX_CONTINUES = 6; // bound the auto-continue loop so a huge/looping plan parks instead of running forever
   const doneProjectId = () => projectActive()?.projectId ?? "default";
 
@@ -1149,7 +1196,9 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
     const implement = async (slot: number, perspective: string | undefined) => {
       try {
         const wt = prepareSwarmWorktree(repo, id, slot, { base });
-        const instruction = `${perspectivePrompt(IMPL_PROMPT, perspective)}\n\n${implContext}`;
+        // Same discipline whichever impl path the conductor picks (loom-jyhv).
+        const basePrompt = getSetting<string>(db, `analysis.class.${id}`, "") === "bug" ? IMPL_BUG_PROMPT : IMPL_PROMPT;
+        const instruction = `${perspectivePrompt(basePrompt, perspective)}\n\n${implContext}`;
         const body = `${stageInstruction("impl", instruction)}\n\n${TOOLS_ANCHOR}\n\n${lang}`;
         // The session id is passed to claude as `--session-id <uuid>`, which MUST be
         // a valid UUID — a slug like `${id}-sw${slot}` makes claude exit immediately
@@ -1197,6 +1246,30 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
     cleanup();
     return { report: `Impl-swarm: ${result.attempts.length} candidates, ${survivors} passed QA → elected sw${result.winner.slot}. ${result.rationale}` };
   };
+  /** Ask the agent for the PR body. A reply that is ENTIRELY an agent failure —
+   *  expired login, dead session — is not a description; throwing parks the
+   *  stage instead of shipping "⚠ The agent process errored" as the PR text. */
+  const writePrBody = async (id: string): Promise<string> => {
+    const text = await sessionSend(id, "pr", PR_PROMPT);
+    if (isFatalAgentError(text)) throw new Error(`PR description: ${text.trim().slice(0, 120)}`);
+    return text;
+  };
+
+  /** The task's diff against its base branch — what the review passes judge.
+   *  Empty when the task has no git worktree. Shared by the diff endpoint and
+   *  the security-pass gate. */
+  const taskDiffText = async (id: string, path?: string): Promise<{ diff: string; base: string | null }> => {
+    const t = getTask(db, id);
+    const wt = taskCwd(id);
+    if (!t || !wt || !isGitRepo(wt)) return { diff: "", base: null };
+    const exists = async (ref: string) => (await realSh("git", ["rev-parse", "--verify", "--quiet", ref], wt)).code === 0;
+    let base: string | null = null;
+    for (const r of [t.branch, "master", "main"]) { if (r && (await exists(r))) { base = r; break; } }
+    const args = ["diff", ...(base ? [base] : []), ...(path ? ["--", path] : [])];
+    const out = (await realSh("git", args, wt)).stdout;
+    return { diff: out.length > 400_000 ? `${out.slice(0, 400_000)}\n… (diff truncated)` : out, base };
+  };
+
   const defaultRunners: RunnerRegistry = {
     analysis: async (_d, id) => { await runAnalysis(db, id, taskSpec(id), stageAgentFor(id, "analysis")); return { ok: true }; },
     brainstorm: async (_d, id) => {
@@ -1293,7 +1366,9 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
         settled,
         overBudget,
         prompts: {
-          first: IMPL_PROMPT + lessonsBlock(),
+          // A bug gets the prompt that starts from finding the cause; the
+          // analysis stage already classified the task (loom-jyhv).
+          first: (getSetting<string>(db, `analysis.class.${id}`, "") === "bug" ? IMPL_BUG_PROMPT : IMPL_PROMPT) + lessonsBlock(),
           cont: IMPL_CONTINUE_PROMPT,
           fail: (failures) => `You reported done, but the build/tests FAILED when I ran them. Fix the code until they pass, and re-run them yourself. Failures:\n${failures}\nEnd with the RESULT line.`,
         },
@@ -1321,13 +1396,25 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
     review: async (_d, id) => {
       // Review runs IN THE TASK'S SESSION (same context, same worktree) so the
       // agent sees the actual code and remembers what it implemented, and as a
-      // PIPELINE of reviewers (self → ralph → adversarial) whose findings
+      // PIPELINE of reviewers (self → persona → adversarial → security) whose findings
       // accumulate. Manual/gated: run the first reviewer and park so the user can
       // approve & run the next via /review/run. Autopilot: run all three.
       const autopilot = getTask(db, id)?.run_mode === "autopilot";
       if (autopilot) {
         let payload: ReviewPayload | undefined;
-        const activeKeys = reviewersForClass(resolvedReviewerKeys(), getSetting<string>(db, `analysis.class.${id}`, ""));
+        // The security pass is a whole extra agent turn, so autopilot pays for it
+        // only when the diff touches a surface a security bug can live on. In
+        // manual mode the user can always run it by hand. An EMPTY diff means we
+        // could not read one (no worktree, unknown base) — for a security gate
+        // that has to mean "run it", not "skip it". And if the filter would leave
+        // no reviewer at all (a config of security alone), keep the configured
+        // set: an unnecessary pass is cheaper than a review stage that dies.
+        const keys = resolvedReviewerKeys();
+        const diffText = (await taskDiffText(id)).diff;
+        const filtered = keys.filter((k) =>
+          (k !== "security" || !diffText || securityRelevant(diffText)) &&
+          (k !== "api" || !diffText || apiSurfaceRelevant(diffText)));
+        const activeKeys = reviewersForClass(filtered.length ? filtered : keys, getSetting<string>(db, `analysis.class.${id}`, ""));
         for (let i = 0; i < activeKeys.length; i++) {
           const reviewer = REVIEWERS.find((r) => r.key === activeKeys[i])!;
           const findings = await runReviewer(id, reviewer);
@@ -1345,15 +1432,16 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
         // already spent past the auto-fix budget, DON'T pay for a fix attempt that
         // might fail anyway — park with the findings surfaced for a manual fix +
         // re-run (loom-wqzr). 0 = no cap.
-        if (payload!.result.findings.length) {
+        const fixable = actionableFindings(payload!.result.findings);
+        if (fixable.length) {
           const spentNow = getCosts(db, id).filter((r) => r.source === "aimux" && r.metric === "spent").reduce((s, r) => s + r.value, 0);
           const autofixCapUsd = getSetting<number>(db, "review.autofixMaxUsd", 6);
           if (autofixCapUsd > 0 && spentNow >= autofixCapUsd) {
-            recordTurn(id, "review", "Auto-fix skipped (cost cap)", `Review found ${payload!.result.findings.length} issue(s). The task has already spent $${spentNow.toFixed(2)} ≥ the $${autofixCapUsd} auto-fix cap — parking for a manual fix instead of an expensive (and possibly non-converging) auto-fix loop.`);
+            recordTurn(id, "review", "Auto-fix skipped (cost cap)", `Review found ${fixable.length} issue(s). The task has already spent $${spentNow.toFixed(2)} ≥ the $${autofixCapUsd} auto-fix cap — parking for a manual fix instead of an expensive (and possibly non-converging) auto-fix loop.`);
             return { ok: false, needsAttention: true, note: `review auto-fix skipped — cost cap $${autofixCapUsd} reached` };
           }
-          await fixAllFindings(id, payload!.result.findings);
-          payload = await reReviewAfterFix(id, payload!.result.findings);
+          await fixAllFindings(id, fixable);
+          payload = await reReviewAfterFix(id, fixable);
           recordTurn(id, "review", "Auto-fix + re-review (autopilot)", fmtReview(payload.result));
         }
         return { ok: payload!.result.passed, needsAttention: reviewHolds(payload!.result, "autopilot") };
@@ -1362,8 +1450,8 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
       const findings = await runReviewer(id, first);
       const payload = recordReviewer(id, first.key, findings, { reset: true });
       recordTurn(id, "review", `Review — ${first.label}`, fmtReview(payload.result));
-      // Always park: the user approves and runs the next reviewer (ralph, then
-      // adversarial) before the accumulated findings are fixed once at the end.
+      // Always park: the user approves and runs the next reviewer (persona, then
+      // adversarial, then security) before the accumulated findings are fixed once at the end.
       return { ok: payload.result.passed, needsAttention: true };
     },
     qa: async (_d, id) => {
@@ -1409,6 +1497,11 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
         sh: realSh,
         repoRoot: prWt,
         branch: worktreeBranch(id),
+        // The agent has the whole task in this session — spec, what it built,
+        // what review and QA found — so it writes the body. Assembling one from
+        // the task's own title and spec describes the request, not the change.
+        describe: () => writePrBody(id),
+        redact: redactOut,
       };
       const pr = await runPr(db, id, prOpts);
       pr.description = redactOut(pr.description); // M3: never store/show secrets in the PR body
@@ -2178,7 +2271,16 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
     const t = getTask(db, id);
     if (!t) return c.json({ error: "not found" }, 404);
     const body = (await c.req.json().catch(() => ({}))) as { connector?: unknown; base?: unknown; skipRebase?: unknown };
-    let opts: PrOptions = deps.prOptions?.(id) ?? {};
+    // Reuse the body the PR stage already had written, instead of paying for a
+    // second agent turn — or, worse, silently replacing it with the mechanical
+    // description the moment the user clicks Push (the whole gated flow).
+    // Drop the appended commit list: runPr adds a fresh one, and the branch may
+    // have moved since the stage ran.
+    const writtenBody = loadResult<{ description?: string }>(id, "pr-result")?.description?.split("\n\n## Changes\n")[0].trim();
+    let opts: PrOptions = deps.prOptions?.(id) ?? {
+      redact: redactOut,
+      ...(writtenBody ? { describe: () => writtenBody } : { describe: () => sessionSend(id, "pr", PR_PROMPT) }),
+    };
     if (body.connector === true) {
       if (!t.repo) return c.json({ error: "task has no repo to push from" }, 400);
       // Sync onto the LIVE base before pushing, so a manual push doesn't ship work
@@ -2552,7 +2654,7 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
     return c.json({ ok: true });
   });
   // Run the NEXT reviewer in the pipeline (or a specific one via {reviewer}).
-  // This is the "approve & run next" action: running ralph/adversarial implies
+  // This is the "approve & run next" action: running persona/adversarial implies
   // the previous reviewer was approved. Findings accumulate; the response's
   // `next` is the reviewer still to run (null when all three are done → Fix all).
   app.post("/api/tasks/:id/review/run", async (c) => {
@@ -2582,8 +2684,8 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
   app.post("/api/tasks/:id/review/fix", (c) => {
     const id = c.req.param("id");
     if (!getTask(db, id)) return c.json({ error: "not found" }, 404);
-    const stored = loadResult<{ result: { findings: { severity: string; message: string; file?: string }[] } }>(id, "review-result");
-    const findings = stored?.result?.findings ?? [];
+    const stored = loadResult<{ result: { findings: Finding[] } }>(id, "review-result");
+    const findings = actionableFindings(stored?.result?.findings ?? []);
     if (!findings.length) return c.json({ error: "no findings to fix" }, 400);
     const projectId = projectActive()?.projectId ?? "default";
     const runId = rm.start({ projectId, taskId: id }, async (ctx) => {
@@ -2592,7 +2694,7 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
         moveToStage(db, id, "impl"); // back to implementation: the card shows the fix is dev work
         await fixAllFindings(id, findings as Finding[]); // fix every accumulated finding at once
         // Re-review (fresh "self" pass) verifying the prior findings; the user can
-        // re-run ralph / adversarial afterwards for another full sweep.
+        // re-run persona / adversarial afterwards for another full sweep.
         const payload = await reReviewAfterFix(id, findings as Finding[]);
         recordTurn(id, "review", "Re-review after fixes", fmtReview(payload.result));
         moveToStage(db, id, "review"); // back to review for the user to see the result + approve
@@ -2683,16 +2785,9 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
     const t = getTask(db, id);
     if (!t) return c.json({ error: "not found" }, 404);
     const wt = taskCwd(id);
-    if (!wt || !isGitRepo(wt)) return c.json({ diff: "", base: null });
-    const exists = async (ref: string) => (await realSh("git", ["rev-parse", "--verify", "--quiet", ref], wt)).code === 0;
-    let base: string | null = null;
-    for (const r of [t.branch, "master", "main"]) { if (r && (await exists(r))) { base = r; break; } }
     const rel = c.req.query("path");
-    const safeRel = typeof rel === "string" && rel && safeResolveAny([wt, t.repo].filter((r): r is string => !!r), rel) ? rel : undefined;
-    const args = ["diff", ...(base ? [base] : []), ...(safeRel ? ["--", safeRel] : [])];
-    const out = (await realSh("git", args, wt)).stdout;
-    const diff = out.length > 400_000 ? `${out.slice(0, 400_000)}\n… (diff truncated)` : out;
-    return c.json({ diff, base });
+    const safeRel = typeof rel === "string" && rel && wt && safeResolveAny([wt, t.repo].filter((r): r is string => !!r), rel) ? rel : undefined;
+    return c.json(await taskDiffText(id, safeRel));
   });
   app.get("/api/tasks/:id/review", (c) => c.json(loadResult(c.req.param("id"), "review-result") ?? { result: null }));
   app.get("/api/tasks/:id/qa", (c) => c.json(loadResult(c.req.param("id"), "qa-result") ?? { result: null }));

@@ -70,7 +70,7 @@ const SECTION_DESC: Record<string, string> = {
   tokens: "token-pilot usage — tokens spent and saved per session.",
   memory: "task-journal reasoning — decisions, findings and rejections per task.",
   security: "Agent sandbox — worktree isolation, command policy, secret scanning, audit.",
-  quality: "AI code review (self/ralph/adversarial) + quality checks.",
+  quality: "AI code review (self/persona/adversarial/security) + quality checks.",
   swarm: "Multi-agent coordinator — several agents on one task.",
   learning: "Lessons from recurring review findings and your corrections — what to avoid next time.",
   connectors: "MCP servers passed into agent sessions — add, enable, test.",

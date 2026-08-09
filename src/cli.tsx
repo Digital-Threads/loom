@@ -5,7 +5,8 @@ import { existsSync } from "node:fs";
 import { runPluginCli } from "./cli/plugin-cli.js";
 import { runPackCli } from "./cli/pack-cli.js";
 import { runConfigCli } from "./cli/config-cli.js";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { runQaLoginCli } from "./core/quality/qa-login.js";
 import { defaultDeps } from "./core/install/runner.js";
 import { serveApi, DEFAULT_PORT } from "./web/server.js";
 import { parseServeArgs } from "./cli/serve-args.js";
@@ -17,7 +18,8 @@ Usage:
   loom serve [--port N]   Start on a specific port
   loom plugin <add|remove|list>
   loom pack [--out <file>] [--copy]
-  loom config <doctor|merge>`;
+  loom config <doctor|merge>
+  loom qa-login <url>      Sign in once so browser QA can test behind auth`;
 
 function webDistDir(): string {
   // Find the built frontend across run modes: node dist (dist/cli.js → ../web/dist),
@@ -79,6 +81,27 @@ async function main(): Promise<void> {
     }
     case "config": {
       const res = runConfigCli(rest, {});
+      res.lines.forEach((l) => console.log(l));
+      process.exit(res.code);
+    }
+    case "qa-login": {
+      const res = await runQaLoginCli(rest, {
+        cwd: process.cwd(),
+        sh: async (c, a) => {
+          const r = spawnSync(c, a, { encoding: "utf8" });
+          // ENOENT surfaces as an error object, not an exit code — map it to the
+          // shell's "command not found" so the caller can tell the user what to
+          // install instead of printing an empty failure.
+          return { code: r.error ? 127 : (r.status ?? 1), stdout: `${r.stdout ?? ""}${r.stderr ?? ""}` };
+        },
+        waitForHuman: async (message) => {
+          console.log(message);
+          await new Promise<void>((resolve) => {
+            process.stdin.resume();
+            process.stdin.once("data", () => { process.stdin.pause(); resolve(); });
+          });
+        },
+      });
       res.lines.forEach((l) => console.log(l));
       process.exit(res.code);
     }

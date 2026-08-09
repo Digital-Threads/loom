@@ -4,7 +4,7 @@
 its own bugs before they reach you.**
 
 Configurable Review and QA runners: drive one or several review passes
-(self / "ralph" / adversarial), turn raw findings into a pass/hold verdict, and
+(self / persona / adversarial / security), turn raw findings into a pass/hold verdict, and
 run QA checks (tests, build, browser). Works **standalone** (library + tests) and
 **embedded** in [Loom](https://github.com/Digital-Threads/loom).
 

@@ -27,7 +27,7 @@ export const LAYER_CATALOG: LayerCatalogEntry[] = [
   { id: "memory", label: "Memory / tasks", node: "task-journal", status: "standalone", plugin: "task-journal", source: "plugin", description: "Task journal — history of decisions, findings, rejections." },
   // ── inline modules (in loom-host/src/core; may become plugins later) ──
   { id: "security", label: "Security", node: "loom-security", status: "inline", source: "core/layers/security/*", description: "Agent sandbox: worktree isolation, command policy, secret scanning, audit." },
-  { id: "quality", label: "Quality", node: "loom-quality", status: "inline", source: "core/layers/quality/*", description: "AI code review (self/ralph/adversarial) + quality checks." },
+  { id: "quality", label: "Quality", node: "loom-quality", status: "inline", source: "core/layers/quality/*", description: "AI code review (self/persona/adversarial/security) + quality checks." },
   { id: "swarm", label: "Swarm", node: "loom-swarm", status: "inline", source: "core/layers/swarm/*", description: "Multi-agent coordinator (several agents per task)." },
   { id: "automation", label: "Automation", node: "automation", status: "inline", source: "core/automation/*", description: "Task sessions, pipeline, conductor (the Loom engine)." },
   { id: "knowledge", label: "Knowledge", node: "knowledge", status: "inline", source: "core/knowledge/*", description: "Recall 'we solved this before' at the analysis stage." },

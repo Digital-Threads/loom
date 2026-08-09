@@ -5,7 +5,7 @@
 import { randomBytes } from "node:crypto";
 import type Database from "better-sqlite3";
 import { STAGE_KEYS, getStages, updateStageStatus } from "../store/db.js";
-import { setSetting } from "../store/settings.js";
+import { setSetting, getSetting } from "../store/settings.js";
 import {
   createArtifact,
   latestArtifact,
@@ -93,13 +93,23 @@ export function parseAnalysis(text: string): AnalysisResult {
   // take the LAST flat {...} that carries "class" — so prose with braces above
   // it doesn't break parsing.
   const objs = text.match(/\{[^{}]*\}/g) ?? [];
+  // The class steers real behaviour downstream (review depth, the bug prompt), so
+  // it is pinned to the three the prompt asks for. The agent writes "Bug",
+  // "bugfix" or "defect" often enough that a raw string would silently route the
+  // task as a feature and nothing would say why.
+  const normalizeClass = (raw: unknown): string => {
+    const s = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+    if (/^bug|defect|fix$/.test(s) || s.startsWith("bug")) return "bug";
+    if (s.startsWith("chore") || s.startsWith("task")) return "chore";
+    return "feature";
+  };
   const cand = [...objs].reverse().find((o) => o.includes('"class"'));
   if (!cand) return { class: "feature", route: [...STAGE_KEYS] };
   try {
     const o = JSON.parse(cand) as { class?: unknown; route?: unknown };
     const route = Array.isArray(o.route) ? o.route.filter((s): s is string => typeof s === "string" && KEYS.has(s)) : [];
     return {
-      class: typeof o.class === "string" ? o.class : "feature",
+      class: normalizeClass(o.class),
       route: route.length ? route : [...STAGE_KEYS],
     };
   } catch {
@@ -115,6 +125,7 @@ export async function brainstormTurn(
   taskId: string,
   agent: StageAgent,
   userMessage?: string,
+  opts: { deep?: boolean } = {},
 ): Promise<string> {
   if (userMessage) {
     appendChatMessage(db, { id: id("msg"), taskId, stage: "brainstorm", role: "user", content: userMessage });
@@ -122,7 +133,8 @@ export async function brainstormTurn(
   const history = getChatMessages(db, taskId, "brainstorm")
     .map((m) => `${m.role}: ${m.content}`)
     .join("\n");
-  const question = (await agent(brainstormPrompt(history))).trim();
+  const deep = opts.deep ?? getSetting<boolean>(db, `ultracode.${taskId}`, false);
+  const question = (await agent(brainstormPrompt(history, { deep }))).trim();
   appendChatMessage(db, { id: id("msg"), taskId, stage: "brainstorm", role: "agent", content: question });
   return question;
 }
@@ -131,15 +143,27 @@ export async function brainstormTurn(
  *  spec — the UI watches for it to offer "move to spec". */
 export const BRAINSTORM_READY = "READY";
 
-export function brainstormPrompt(history: string): string {
+/** `deep` turns the dialog from "stop as soon as it's clear" into a grilling:
+ *  walk every branch of the decision tree instead. It costs many more turns, so
+ *  it is opt-in per task (ultracode) — on a task the user already marked as
+ *  expensive, an hour of questions beats building the wrong thing. */
+export function brainstormPrompt(history: string, opts: { deep?: boolean } = {}): string {
   return [
     "You are running a brainstorming dialog, ONE question at a time.",
     "Lean on the `brainstorming` skill's technique — surface hidden",
     "assumptions, weigh 2-3 approaches — but keep THIS one-question-at-a-time flow.",
     "Ask the single most useful next question to pin down the task.",
+    ...(opts.deep
+      ? [
+          "This task asked for the DEEP pass: follow the `grilling` skill — interview relentlessly,",
+          "walk down every branch of the decision tree and resolve the dependencies between",
+          "decisions one by one, and give your recommended answer with each question.",
+          "Look facts up yourself by reading the code; only DECISIONS go to the human.",
+          "Do not settle for the first coherent story — stop only when there is nothing left to decide.",
+        ]
+      : ["Keep the dialog short: stop as soon as the goal, scope and constraints are clear."]),
     "When you already have ENOUGH to write a clear spec, do NOT ask another question —",
     `instead reply with exactly: ${BRAINSTORM_READY} — <one short sentence on why it's clear enough>.`,
-    "Keep the dialog short: stop as soon as the goal, scope and constraints are clear.",
     "Return only the question (or the READY line), no preamble.",
     "",
     "CONVERSATION:",
@@ -228,7 +252,11 @@ export async function runAutoBrainstorm(
   ctx: { spec: string; analysis: string },
 ): Promise<AutoBrainstormResult> {
   for (let round = 0; round < BRAINSTORM_MAX_ROUNDS; round++) {
-    const question = await brainstormTurn(db, taskId, agent);
+    // Never the deep pass here: grilling hands every decision to a human and
+    // stops only when none are left. There is no human on this path and the loop
+    // is capped, so it would spend the cap drilling one branch and summarise a
+    // truncated interview.
+    const question = await brainstormTurn(db, taskId, agent, undefined, { deep: false });
     if (question.startsWith(BRAINSTORM_READY)) break; // enough context to write the spec
     const answer = (await agent(autoAnswerPrompt(ctx.spec, ctx.analysis, question))).trim();
     const note = blockerNote(answer);
