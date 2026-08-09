@@ -41,11 +41,16 @@ jobs:
         # bun is the ONLY tool that compiles a self-contained executable; the
         # install/build above are npm — bun is just the bundler here.
         run: bun build dist/cli.js --compile --outfile "release/loom${{ matrix.ext }}"
-      - name: Stage web/dist next to the binary
+      - name: Stage web/dist and the bundled skills next to the binary
         shell: bash
         run: |
           mkdir -p release/web
           cp -r web/dist release/web/dist
+          # The compiled binary can't read the package's skills/ — it has no
+          # package around it — so they ship beside it and are installed into
+          # the user's ~/.claude/skills on first run.
+          rm -rf release/skills
+          cp -r skills release/skills
       - name: Package
         shell: bash
         run: |

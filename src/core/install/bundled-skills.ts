@@ -46,11 +46,35 @@ export const BUNDLED_SKILLS = [
   "natural-language-response", // human-readable output (matches the session rules)
 ];
 
-/** The package's bundled skills directory (loom-host/skills, shipped via `files`).
- *  Resolves the same from src (tests) and dist (published): both are 3 levels
- *  under the package root. */
+/**
+ * Where the shipped skills live, across the ways Loom runs. The package layout
+ * (src for tests, dist when published) puts them three levels up — but a
+ * `bun build --compile` binary reports a virtual path for its own module, so
+ * there the skills sit next to the executable instead. Getting this wrong is
+ * silent: installBundledSkills skips a skill whose source isn't there.
+ */
+export function resolveSkillsDir(env: {
+  moduleDir: string;
+  exeDir: string;
+  cwd: string;
+  exists: (p: string) => boolean;
+}): string {
+  const candidates = [
+    join(env.moduleDir, "../../../skills"), // node dist / src checkout
+    join(env.exeDir, "skills"), // compiled single binary
+    join(env.cwd, "skills"), // running from the package root
+  ];
+  return candidates.find(env.exists) ?? candidates[0];
+}
+
+/** The package's bundled skills directory for THIS process. */
 export function bundledSkillsDir(): string {
-  return join(dirname(fileURLToPath(import.meta.url)), "../../../skills");
+  return resolveSkillsDir({
+    moduleDir: dirname(fileURLToPath(import.meta.url)),
+    exeDir: dirname(process.execPath),
+    cwd: process.cwd(),
+    exists: existsSync,
+  });
 }
 
 /** The user's global skills directory (where Claude Code reads skills). */
