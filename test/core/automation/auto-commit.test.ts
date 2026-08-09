@@ -60,6 +60,9 @@ describe("commitWorktree — excludes session/tool artifacts (real git)", () => 
     writeFileSync(join(dir, ".playwright/cli.config.json"), "{}\n");
     mkdirSync(join(dir, ".qa-learnings"), { recursive: true });
     writeFileSync(join(dir, ".qa-learnings/ledger.md"), "# QA Learnings Ledger\n");
+    // the saved QA login is session cookies — committing it leaks them (loom-2oa4)
+    mkdirSync(join(dir, ".loom"), { recursive: true });
+    writeFileSync(join(dir, ".loom/qa-state.json"), '{"cookies":[{"name":"sid","value":"secret"}]}\n');
 
     expect(commitWorktree(dir, "loom: add x").committed).toBe(true);
     const tracked = g(["ls-files"]).split("\n").filter(Boolean);
@@ -68,6 +71,7 @@ describe("commitWorktree — excludes session/tool artifacts (real git)", () => 
     expect(tracked.some((f) => f.startsWith(".token-pilot"))).toBe(false);
     expect(tracked.some((f) => f.startsWith(".playwright/"))).toBe(false);
     expect(tracked.some((f) => f.startsWith(".qa-learnings/"))).toBe(false);
+    expect(tracked.some((f) => f.startsWith(".loom/"))).toBe(false);
   });
 });
 
