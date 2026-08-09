@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { readdirSync, existsSync, readFileSync, statSync } from "node:fs";
+import type { Dirent } from "node:fs";
 import { join } from "node:path";
 import { bundledSkillsDir } from "../../../src/core/install/bundled-skills.js";
 
@@ -26,6 +27,12 @@ const skillDirs = (): string[] => {
   return readdirSync(root).filter((n) => statSync(join(root, n)).isDirectory());
 };
 
+/** Every file in a skill package, recursively. */
+const filesUnder = (dir: string): string[] =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((e: Dirent) =>
+    e.isDirectory() ? filesUnder(join(dir, e.name)) : [join(dir, e.name)],
+  );
+
 const metaOf = (name: string): VendorMeta =>
   JSON.parse(readFileSync(join(bundledSkillsDir(), name, "VENDOR.json"), "utf8")) as VendorMeta;
 
@@ -46,6 +53,19 @@ describe("vendored skills", () => {
     for (const name of skillDirs()) {
       if (metaOf(name).source === FIRST_PARTY) continue;
       expect(existsSync(join(bundledSkillsDir(), name, "LICENSE")), `${name}: LICENSE missing`).toBe(true);
+    }
+  });
+
+  // A vendored body that says "use superpowers:writing-plans" sends the agent to
+  // the plugin, not to the copy Loom ships — so on a machine without that plugin
+  // the instruction dead-ends. Bundled skills reference each other by bare name.
+  it("no skill body defers to a plugin-namespaced skill", () => {
+    const PLUGIN_REF = /\b(superpowers|qa-skills|canary|caveman|context-mode|mattpocock-skills|engineering-skills|engineering-advanced-skills):[a-z][a-z0-9-]*/g;
+    for (const name of skillDirs()) {
+      for (const file of filesUnder(join(bundledSkillsDir(), name))) {
+        const hits = readFileSync(file, "utf8").match(PLUGIN_REF) ?? [];
+        expect(hits, `${name}: ${file.split("/").pop()} defers to ${hits.join(", ")}`).toEqual([]);
+      }
     }
   });
 

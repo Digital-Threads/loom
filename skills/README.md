@@ -20,7 +20,7 @@ package, so each one has to say where it came from.
      "skill": "<name>",
      "source": "superpowers",
      "sourceUrl": "https://github.com/obra/superpowers",
-     "version": "6.2.0",
+     "version": "6.0.3",
      "license": "MIT",
      "author": "Jesse Vincent"
    }

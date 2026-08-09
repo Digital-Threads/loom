@@ -451,7 +451,11 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
    *  by /review/fix (manual) and the autopilot review runner (auto-fix). */
   const fixAllFindings = async (id: string, findings: Finding[]): Promise<void> => {
     const list = findings.map((f) => `- [${f.severity}] ${f.file ? `${f.file}: ` : ""}${f.message}`).join("\n");
-    await sessionSend(id, "impl", `Code review found issues. Work them by the \`receiving-code-review\` skill — verify each finding against the code before you act on it: fix what is real (real changes, delegate to subagents if needed), and say plainly which findings you judged wrong and why. Then report briefly. Issues:\n${list}\nEnd with the RESULT line.`);
+    const reply = await sessionSend(id, "impl", `Code review found issues. Work them by the \`receiving-code-review\` skill — verify each finding against the code before you act on it: fix what is real (real changes, delegate to subagents if needed), and say plainly which findings you judged wrong and why. Then report briefly. Issues:\n${list}\nEnd with the RESULT line.`);
+    // Keep the agent's account of the fix — which findings it accepted and which
+    // it judged wrong. Without it a rejected finding comes back on the re-review
+    // and reads to the user as "the fix silently did nothing".
+    recordTurn(id, "impl", "Fix review findings", reply);
     const t = getTask(db, id);
     if (t?.repo && isGitRepo(t.repo)) commitWorktree(ensureWorktree(t.repo, id).path, `loom: fix review findings — ${t.title}`);
   };
@@ -888,7 +892,7 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
   // is a reachable web app (degrades cleanly otherwise — no hard plugin dep). JSON
   // findings out (same shape as review) so a `bug` finding fails QA.
   const QA_FULL_PROMPT =
-    'Run a thorough QA pass on the CURRENT change. Follow the `verification-before-completion` skill: prove it actually works — exercise the real behaviour, edge cases, and error paths; don\'t assume. The objective tests/build already ran separately, so go beyond them. Derive WHAT to check from the diff via `/canary:verify` — it reads the change and names the user-facing flows at risk, so you test what this change can break instead of a generic sweep. If (and only if) this is a web app with a reachable local URL, also run `/qa-skills:run-qa smoke` for browser checks; if it is not a web app or there is no URL, skip that and say so briefly. Return ONLY a JSON array of findings: [{ "severity": "bug|warn|info", "message": "...", "file": "..."? }]. Empty array if everything holds. No prose.';
+    'Run a thorough QA pass on the CURRENT change. Follow the `verification-before-completion` skill: prove it actually works — exercise the real behaviour, edge cases, and error paths; don\'t assume. The objective tests/build already ran separately, so go beyond them. If (and only if) this change touches a user-facing surface, use the `canary-verify` skill to turn the diff into a check-list — it names the flows at risk, so you test what this change can break instead of running a generic sweep; for a CLI, a library or pure backend work, skip it and derive the checks from the diff yourself. If (and only if) this is a web app with a reachable local URL, drive those flows in a browser too, and when the change touches limits, pricing or quotas use the `adversarial-audit` skill to try to break them; if it is not a web app or there is no URL, skip that and say so briefly. Return ONLY a JSON array of findings: [{ "severity": "bug|warn|info", "message": "...", "file": "..."? }]. Empty array if everything holds. No prose.';
   // Persist a stage result so the panel can re-display it on revisit (history).
   const saveResult = (taskId: string, stage: string, kind: string, data: unknown) =>
     createArtifact(db, { id: `art_${randomUUID().slice(0, 8)}`, taskId, stage, kind, content: JSON.stringify(data), status: "accepted" });

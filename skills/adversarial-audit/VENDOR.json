@@ -1,0 +1,9 @@
+{
+  "skill": "adversarial-audit",
+  "source": "qa-skills",
+  "sourceUrl": "https://github.com/neonwatty/qa-skills",
+  "version": "1.13.3",
+  "license": "MIT",
+  "author": "Jeremy Watt",
+  "adapted": "SKILL.md + references only; the example walkthrough is dropped to keep the npm package small"
+}

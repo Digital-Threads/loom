@@ -4,5 +4,6 @@
   "sourceUrl": "https://github.com/Digital-Threads/loom",
   "version": "0.7.5",
   "license": "MIT",
-  "author": "Digital Threads"
+  "author": "Digital Threads",
+  "adapted": "cross-references rewritten from superpowers:<skill> to the bare name, so they resolve to the copy Loom ships rather than requiring the superpowers plugin"
 }
