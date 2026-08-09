@@ -1190,7 +1190,9 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
     const implement = async (slot: number, perspective: string | undefined) => {
       try {
         const wt = prepareSwarmWorktree(repo, id, slot, { base });
-        const instruction = `${perspectivePrompt(IMPL_PROMPT, perspective)}\n\n${implContext}`;
+        // Same discipline whichever impl path the conductor picks (loom-jyhv).
+        const basePrompt = getSetting<string>(db, `analysis.class.${id}`, "") === "bug" ? IMPL_BUG_PROMPT : IMPL_PROMPT;
+        const instruction = `${perspectivePrompt(basePrompt, perspective)}\n\n${implContext}`;
         const body = `${stageInstruction("impl", instruction)}\n\n${TOOLS_ANCHOR}\n\n${lang}`;
         // The session id is passed to claude as `--session-id <uuid>`, which MUST be
         // a valid UUID — a slug like `${id}-sw${slot}` makes claude exit immediately
@@ -1238,6 +1240,15 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
     cleanup();
     return { report: `Impl-swarm: ${result.attempts.length} candidates, ${survivors} passed QA → elected sw${result.winner.slot}. ${result.rationale}` };
   };
+  /** Ask the agent for the PR body. A reply that is ENTIRELY an agent failure —
+   *  expired login, dead session — is not a description; throwing parks the
+   *  stage instead of shipping "⚠ The agent process errored" as the PR text. */
+  const writePrBody = async (id: string): Promise<string> => {
+    const text = await sessionSend(id, "pr", PR_PROMPT);
+    if (isFatalAgentError(text)) throw new Error(`PR description: ${text.trim().slice(0, 120)}`);
+    return text;
+  };
+
   /** The task's diff against its base branch — what the review passes judge.
    *  Empty when the task has no git worktree. Shared by the diff endpoint and
    *  the security-pass gate. */
@@ -1481,7 +1492,8 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
         // The agent has the whole task in this session — spec, what it built,
         // what review and QA found — so it writes the body. Assembling one from
         // the task's own title and spec describes the request, not the change.
-        describe: () => sessionSend(id, "pr", PR_PROMPT),
+        describe: () => writePrBody(id),
+        redact: redactOut,
       };
       const pr = await runPr(db, id, prOpts);
       pr.description = redactOut(pr.description); // M3: never store/show secrets in the PR body
@@ -2251,7 +2263,16 @@ export function createApi(db: Database.Database, deps: ApiDeps = {}): Hono {
     const t = getTask(db, id);
     if (!t) return c.json({ error: "not found" }, 404);
     const body = (await c.req.json().catch(() => ({}))) as { connector?: unknown; base?: unknown; skipRebase?: unknown };
-    let opts: PrOptions = deps.prOptions?.(id) ?? {};
+    // Reuse the body the PR stage already had written, instead of paying for a
+    // second agent turn — or, worse, silently replacing it with the mechanical
+    // description the moment the user clicks Push (the whole gated flow).
+    // Drop the appended commit list: runPr adds a fresh one, and the branch may
+    // have moved since the stage ran.
+    const writtenBody = loadResult<{ description?: string }>(id, "pr-result")?.description?.split("\n\n## Changes\n")[0].trim();
+    let opts: PrOptions = deps.prOptions?.(id) ?? {
+      redact: redactOut,
+      ...(writtenBody ? { describe: () => writtenBody } : { describe: () => sessionSend(id, "pr", PR_PROMPT) }),
+    };
     if (body.connector === true) {
       if (!t.repo) return c.json({ error: "task has no repo to push from" }, 400);
       // Sync onto the LIVE base before pushing, so a manual push doesn't ship work

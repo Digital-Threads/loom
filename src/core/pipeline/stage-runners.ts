@@ -93,13 +93,23 @@ export function parseAnalysis(text: string): AnalysisResult {
   // take the LAST flat {...} that carries "class" — so prose with braces above
   // it doesn't break parsing.
   const objs = text.match(/\{[^{}]*\}/g) ?? [];
+  // The class steers real behaviour downstream (review depth, the bug prompt), so
+  // it is pinned to the three the prompt asks for. The agent writes "Bug",
+  // "bugfix" or "defect" often enough that a raw string would silently route the
+  // task as a feature and nothing would say why.
+  const normalizeClass = (raw: unknown): string => {
+    const s = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+    if (/^bug|defect|fix$/.test(s) || s.startsWith("bug")) return "bug";
+    if (s.startsWith("chore") || s.startsWith("task")) return "chore";
+    return "feature";
+  };
   const cand = [...objs].reverse().find((o) => o.includes('"class"'));
   if (!cand) return { class: "feature", route: [...STAGE_KEYS] };
   try {
     const o = JSON.parse(cand) as { class?: unknown; route?: unknown };
     const route = Array.isArray(o.route) ? o.route.filter((s): s is string => typeof s === "string" && KEYS.has(s)) : [];
     return {
-      class: typeof o.class === "string" ? o.class : "feature",
+      class: normalizeClass(o.class),
       route: route.length ? route : [...STAGE_KEYS],
     };
   } catch {

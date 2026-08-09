@@ -26,7 +26,14 @@ const PROMPT_FILES = [
 
 /** Skills no prompt names directly — they exist because another bundled skill
  *  links to them, so the agent reaches them by following a cross-reference. */
-const REFERENCED_BY_OTHER_SKILLS = ["using-git-worktrees", "using-superpowers"];
+const REFERENCED_BY_OTHER_SKILLS = [
+  "using-git-worktrees",
+  "using-superpowers",
+  // Ships because five other skills link to it, NOT for a stage to run: its
+  // Step 5 offers "merge into base locally" and "delete the branch", which an
+  // unattended stage running with bypassPermissions must never pick for itself.
+  "finishing-a-development-branch",
+];
 
 /** Shipped but not yet wired, each with the ticket that wires it. An entry here
  *  is a debt with a name, not a licence to leave a skill dead. Empty is the
@@ -82,7 +89,14 @@ describe("stage prompts", () => {
   it("the PR stage names the skills that shape its text", () => {
     expect(PR_PROMPT).toContain("`pr-description-format`");
     expect(PR_PROMPT).toContain("`natural-language-response`");
-    expect(PR_PROMPT).toContain("`finishing-a-development-branch`");
+  });
+
+  // finishing-a-development-branch ends by offering to merge the branch into
+  // base locally or delete it. The PR stage has nobody to answer that menu and
+  // in autopilot runs with bypassPermissions, so it must never be told to.
+  it("the PR stage never tells the agent to finish the branch itself", () => {
+    expect(PR_PROMPT).not.toContain("finishing-a-development-branch");
+    expect(PR_PROMPT).toContain("do NOT merge it, delete it");
   });
 
   // loom-jyhv — focused-fix says outright it is NOT for a single bug; that's

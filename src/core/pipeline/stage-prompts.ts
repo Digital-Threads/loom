@@ -30,7 +30,8 @@ export const IMPL_BUG_PROMPT =
 export const PR_PROMPT =
   "PR stage. Write the pull-request description for the work in this task, following the `pr-description-format` skill for the shape and `natural-language-response` for the voice: plain human language, what changed and why it was worth changing, no filler and no restating the diff line by line. " +
   "You have the whole task in this session — the spec, what you actually built, what review and QA turned up. Write from that, not from the task's title. Say plainly anything a reviewer would want to know and would otherwise have to find out the hard way: what you deliberately left out, what you were unsure about, what you had to change your mind about. " +
-  "Before you write it, wrap the branch up by the `finishing-a-development-branch` skill — no stray files, no debugging leftovers, the commits telling the story of the change. " +
+  "Leave the branch itself alone: do NOT merge it, delete it, or check out another branch. Loom pushes it and the human opens the PR. " +
+  "The commit list and a diffstat are appended to your text automatically, so don't reproduce them. " +
   "Return ONLY the description as Markdown, starting with a title line. No preamble, no RESULT line, no code fences around the whole thing.";
 
 /** Picking up the same plan after an auto-continue. */

@@ -17,6 +17,8 @@ export interface PrOptions {
    *  May be async; a rejection falls back to the mechanical description so the
    *  stage still produces a PR body. */
   describe?: () => string | Promise<string>;
+  /** Strip secrets from the body before it is stored or returned. */
+  redact?: (text: string) => string;
   /** When set with sh+branch+repoRoot, push + `gh pr create`. */
   connector?: boolean;
   base?: string;
@@ -89,17 +91,15 @@ export async function defaultBranch(sh: Sh, repoRoot: string): Promise<string> {
  *  Bitbucket alike). Best-effort but never silent: no remote / push failure comes
  *  back as `error`. Async (the sh spawns git): a sync spawn would block the loop. */
 export async function runPr(db: Database.Database, taskId: string, opts: PrOptions = {}): Promise<PrResult> {
-  // The agent writes the body; if that call fails (a dead session, a timeout) we
-  // still ship a PR — assembled from the task and its spec — rather than parking
-  // the stage over prose.
+  // The agent writes the body. An empty or unusable reply falls back to the
+  // mechanical description — a PR body isn't worth parking a finished task over.
+  // A THROWN call is different: that's an expired login, a 429, a dead session,
+  // and swallowing it would push the branch and mark the task done having never
+  // reached the agent. Those propagate and the stage parks.
   let description = defaultDescription(db, taskId);
   if (opts.describe) {
-    try {
-      const written = (await opts.describe()).trim();
-      if (written) description = written;
-    } catch {
-      /* keep the mechanical description */
-    }
+    const written = (await opts.describe()).trim();
+    if (written && !/^RESULT:/m.test(written)) description = stripFence(written);
   }
   // Base ref shared by the change summary and the push target.
   const base = opts.sh && opts.repoRoot ? (opts.base ?? (await defaultBranch(opts.sh, opts.repoRoot))) : (opts.base ?? "");
@@ -109,6 +109,9 @@ export async function runPr(db: Database.Database, taskId: string, opts: PrOptio
     const changes = await changeSummary(opts.sh, opts.repoRoot, base, opts.branch);
     if (changes) description += `\n\n## Changes\n\n${changes}`;
   }
+  // Redact BEFORE persisting: the body is now the agent's own prose, so a secret
+  // it echoed would otherwise sit in the artifact and be rendered from there.
+  description = opts.redact ? opts.redact(description) : description;
   createArtifact(db, { id: id(), taskId, stage: "pr", kind: "pr-description", content: description, status: "accepted" });
 
   if (!opts.connector) return { description, created: false, pushed: false, connector: false };
@@ -141,6 +144,13 @@ export async function changeSummary(sh: Sh, repoRoot: string, base: string, bran
     commits && `### Commits\n${commits}`,
     files && `### Files\n\`\`\`\n${files}\n\`\`\``,
   ].filter(Boolean).join("\n\n");
+}
+
+/** Unwrap a reply the agent fenced as one big code block, which would otherwise
+ *  render the whole PR body as source. */
+function stripFence(text: string): string {
+  const m = /^```[a-z]*\n([\s\S]*)\n```$/.exec(text.trim());
+  return m ? m[1].trim() : text;
 }
 
 function defaultDescription(db: Database.Database, taskId: string): string {

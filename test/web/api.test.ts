@@ -1704,7 +1704,9 @@ describe("web api — fs browse + PR connector", () => {
 
   it("PR result is persisted and re-readable via GET /pr", async () => {
     createTask(database, { id: "p4", title: "Persisted PR", repo: "/repo", description: "do the thing" });
-    const a = createApi(database);
+    // The body is written by the agent now; with none injected the route would
+    // spawn a real session (loom-fpyn).
+    const a = createApi(database, { stageAgent: async () => "# Persisted PR\n\nWhat changed." });
     await a.request("/api/tasks/p4/pr/run", { method: "POST", body: "{}" });
     const got = (await (await a.request("/api/tasks/p4/pr")).json()) as { pr: { description: string; created: boolean; connector: boolean } | null };
     expect(got.pr).not.toBeNull();
